@@ -1,0 +1,198 @@
+import React from 'react';
+import { CheckCircle2, Code2, Download, Flame, Gauge, Send, Sparkles, Zap } from 'lucide-react';
+import { PrintPresetRecommendation } from '../engine/aiAdvisor';
+
+interface Props {
+  preset: PrintPresetRecommendation;
+  orcaConnected: boolean;
+  installing: boolean;
+  onInstallToOrca: (preset: PrintPresetRecommendation) => void;
+  onDownloadJson: (preset: PrintPresetRecommendation) => void;
+}
+
+function formatDuration(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m} dk`;
+  return `${h} sa ${m} dk`;
+}
+
+export const PresetCard: React.FC<Props> = ({
+  preset,
+  orcaConnected,
+  installing,
+  onInstallToOrca,
+  onDownloadJson,
+}) => {
+  const isFeatured = preset.mode === 'medium';
+  const ModeIcon =
+    preset.mode === 'slow' ? Sparkles : preset.mode === 'medium' ? Gauge : Flame;
+
+  return (
+    <article className={`preset-card ${isFeatured ? 'featured' : ''}`}>
+      <div>
+        <div className="preset-badge-row">
+          <span className={`preset-badge ${preset.accentColor}`}>
+            <ModeIcon size={13} aria-hidden="true" />
+            {preset.badge}
+          </span>
+          {preset.timeSavedPercent > 0 && (
+            <span className="apple-pill online" style={{ fontSize: 11.5, padding: '3px 9px' }}>
+              <Zap size={11} aria-hidden="true" />-%{preset.timeSavedPercent} Süre
+            </span>
+          )}
+        </div>
+        <h3 style={{ margin: '10px 0 4px', fontSize: 20, fontWeight: 700, letterSpacing: '-0.025em' }}>
+          {preset.title}
+        </h3>
+        <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)' }}>
+          {preset.subtitle}
+        </p>
+      </div>
+
+      <div className="preset-time-row">
+        <div>
+          <div style={{ fontSize: 10.5, color: 'var(--text-tertiary)', textTransform: 'uppercase', fontWeight: 650 }}>
+            Tahmini Süre
+          </div>
+          <div className="preset-time-main">{formatDuration(preset.estimatedMinutes)}</div>
+        </div>
+        <div style={{ textAlign: 'right' }}>
+          <div style={{ fontSize: 10.5, color: 'var(--text-tertiary)', textTransform: 'uppercase', fontWeight: 650 }}>
+            Filament
+          </div>
+          <div className="preset-weight">~{preset.estimatedWeightGrams} g</div>
+        </div>
+      </div>
+
+      {/* Hotend Volumetric Flow Utilization Gauge */}
+      <div className="flow-gauge">
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5 }}>
+          <span style={{ color: 'var(--text-secondary)' }}>Hotend Akış Kullanımı</span>
+          <strong>
+            {preset.keyMetrics.maxVolumetricFlowUsed} / {preset.keyMetrics.maxVolumetricFlowLimit} mm³/s (
+            %{preset.keyMetrics.flowUtilizationPercent})
+          </strong>
+        </div>
+        <div className="score-track" style={{ background: 'var(--bg-surface)' }}>
+          <div
+            className={`score-fill ${preset.accentColor}`}
+            style={{ width: `${Math.min(100, preset.keyMetrics.flowUtilizationPercent)}%` }}
+          />
+        </div>
+      </div>
+
+      <div className="score-bars">
+        <div className="score-row">
+          <span style={{ color: 'var(--text-secondary)' }}>Kalite</span>
+          <div className="score-track">
+            <div className={`score-fill ${preset.accentColor}`} style={{ width: `${preset.qualityScore}%` }} />
+          </div>
+          <strong style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{preset.qualityScore}</strong>
+        </div>
+        <div className="score-row">
+          <span style={{ color: 'var(--text-secondary)' }}>Hız</span>
+          <div className="score-track">
+            <div className={`score-fill ${preset.accentColor}`} style={{ width: `${preset.speedScore}%` }} />
+          </div>
+          <strong style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{preset.speedScore}</strong>
+        </div>
+        <div className="score-row">
+          <span style={{ color: 'var(--text-secondary)' }}>Dayanım</span>
+          <div className="score-track">
+            <div className={`score-fill ${preset.accentColor}`} style={{ width: `${preset.strengthScore}%` }} />
+          </div>
+          <strong style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{preset.strengthScore}</strong>
+        </div>
+      </div>
+
+      <div className="param-list">
+        <div className="param-item">
+          <span className="param-key">Katman / Duvar</span>
+          <span className="param-val">
+            {preset.keyMetrics.layerHeight} mm · {preset.keyMetrics.wallGenerator}
+          </span>
+        </div>
+        <div className="param-item">
+          <span className="param-key">Dış / İç Hız</span>
+          <span className="param-val">
+            {preset.keyMetrics.outerWallSpeed} / {preset.keyMetrics.innerWallSpeed} mm/s
+          </span>
+        </div>
+        <div className="param-item">
+          <span className="param-key">İvme (Genel / Dış)</span>
+          <span className="param-val">
+            {preset.keyMetrics.defaultAccel} / {preset.keyMetrics.outerWallAccel}
+          </span>
+        </div>
+        <div className="param-item">
+          <span className="param-key">Dolgu & Duvar</span>
+          <span className="param-val">
+            %{preset.keyMetrics.infillDensity} {preset.keyMetrics.infillPattern} · {preset.keyMetrics.wallLoops}W
+          </span>
+        </div>
+        <div className="param-item">
+          <span className="param-key">Destek (Support)</span>
+          <span className="param-val">{preset.keyMetrics.supportType}</span>
+        </div>
+        <div className="param-item">
+          <span className="param-key">Tabla Yapışma</span>
+          <span className="param-val">{preset.keyMetrics.brimType}</span>
+        </div>
+      </div>
+
+      <div>
+        <div className="section-label">Yerel AI Karar Özeti</div>
+        <ul className="ai-reasons">
+          {preset.aiReasons.map((reason, idx) => (
+            <li key={idx}>
+              <CheckCircle2
+                size={14}
+                style={{ flexShrink: 0, marginTop: 2, color: 'var(--apple-blue)' }}
+                aria-hidden="true"
+              />
+              <span>{reason}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <details className="json-details">
+        <summary>
+          <Code2 size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} aria-hidden="true" />
+          OrcaSlicer JSON Parametrelerini İncele
+        </summary>
+        <pre className="json-preview">{JSON.stringify(preset.orcaJson, null, 2)}</pre>
+      </details>
+
+      <div className="preset-actions">
+        <button
+          type="button"
+          className={`apple-btn ${isFeatured ? 'apple-btn-success' : 'apple-btn-primary'}`}
+          disabled={installing}
+          onClick={() => onInstallToOrca(preset)}
+        >
+          <Send size={15} aria-hidden="true" />
+          <span>
+            {installing
+              ? 'OrcaSlicer’a Yazılıyor...'
+              : orcaConnected
+              ? 'OrcaSlicer’a Doğrudan Ekle'
+              : 'OrcaSlicer Profili İndir (.json)'}
+          </span>
+        </button>
+
+        {orcaConnected && (
+          <button
+            type="button"
+            className="apple-btn apple-btn-secondary"
+            onClick={() => onDownloadJson(preset)}
+          >
+            <Download size={14} aria-hidden="true" />
+            <span>.JSON Olarak İndir</span>
+          </button>
+        )}
+      </div>
+    </article>
+  );
+};

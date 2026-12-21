@@ -1,0 +1,76 @@
+# OrcaFlow
+
+**OrcaFlow**, **OrcaSlicer** ile canlı entegre çalışan, **%100 yerel (0 ₺ API maliyetli)** yapay zekalı 3D baskı profil oluşturucu ve 3D geometri analiz uygulamasıdır. Apple Human Interface Guidelines (SF Pro / Inter, buzlu cam, Açık/Koyu tema) tasarım diliyle geliştirilmiştir.
+
+---
+
+## Öne Çıkan Özellikler
+
+- **69 Piyasa Yazıcısı · 20 Marka + Özel Yazıcı Ekleme:** Creality (Ender-3 V3 KE/SE/CoreXZ/Plus, K1/K1C/K1 Max, K2 Plus vb.), Bambu Lab (A1 Mini, A1, A2L, P1P, P1S, X1C, X1E, H2D), Prusa (CORE One, MK4S, XL, MINI+), Elegoo (Centauri Carbon, Neptune 4 serisi), Anycubic (Kobra S1, Kobra 3 serisi), QIDI Tech, Flashforge, Sovol, Voron, FLSUN (1200 mm/s Delta), Artillery, TwoTrees, AnkerMake, Snapmaker, UltiMaker, Raise3D, RatRig ve daha fazlası.
+- **3 Akıllı Baskı Modu (Yavaş · Orta · Hızlı):**
+  - **Yavaş · Maksimum Kalite:** İnce katman, düşük dış duvar hızı/ivmesi, Arachne duvar üreteci.
+  - **Orta · Akıllı Denge:** Dış duvar yüzey kalitesini koruyarak iç duvar ve dolguyu hızlandırır.
+  - **Hızlı · Maksimum Performans:** Yazıcının gerçek hacimsel akış (MVS) ve ivme sınırına kadar eksik ekstrüzyon olmadan optimize eder.
+- **Gerçek OrcaSlicer Entegrasyonu:**
+  - Kurulu yazıcınızı `OrcaSlicer.conf` üzerinden otomatik algılar.
+  - OrcaSlicer'da son açtığınız gerçek `.3mf` projelerini üst şeritte listeler ve tek tıkla 3D sahneye yükler.
+  - Canlı izleyici (SSE) ile OrcaSlicer'da yeni bir proje kaydedildiğinde anında bildirim verir.
+  - Oluşturulan 3 profili tek tıkla doğrudan OrcaSlicer kullanıcı profil klasörüne (`.json` + `.info`) yazar.
+- **Etkileşimli 3D Stüdyo Görüntüleyici (`.3MF` / `.STL` / `.OBJ`):**
+  - **Sarkma Haritası**, **Stüdyo Gümüş** ve **Kafes** görünüm modları.
+  - **Canlı Katman Kesiti (Z-Slice)** kaydırıcısı ile modelinizi milimetre/katman bazında anlık kesme.
+- **Kendi Kendine Öğrenen Kalibrasyon & Yerel Baskı Asistanı:**
+  - Baskı sonrası tek tıkla verdiğiniz geri bildirimlerle (*Kusursuz*, *Köşe İzi*, *Eksik Akış*, *Tabladan Kalktı*, *İpliklenme*, *Sarkma*) yazıcınızın hız, ivme, akış ve Brim ağırlıklarını kalıcı olarak öğrenir.
+  - Gömülü çevrimdışı Türkçe sohbet asistanı (bilgisayarınızda **Ollama** kuruluysa otomatik ve ücretsiz bağlanır).
+
+---
+
+## API Kullanmadan Yerel Yapay Zeka Mimarisi
+
+```text
+[.3MF / .STL / .OBJ Dosyası]
+        │
+        ▼
+1. 3D Hesaplamalı Geometri Motoru (45°/55° Sarkma, Köprü, Stabilite, İnce Duvar, Detay)
+        │
+        ▼
+2. Yerel Sinir Ağı (MLP 12 → 8 → 4, <0.5 ms, 0 ₺ Bulut Maliyeti)
+        │
+        ▼
+3. Hacimsel Akış Fiziği (v = MVS / (katman × hat)) + Öğrenilen Yazıcı Kalibrasyonu
+        │
+        ▼
+4. OrcaSlicer Doğrudan Profil Enjeksiyonu (%APPDATA%/OrcaSlicer/user/default/process)
+```
+
+---
+
+## Kurulum ve Çalıştırma
+
+```bash
+# Bağımlılıkları yükle
+npm install
+
+# Web arayüzü (5173) + OrcaSlicer yerel köprüsünü (3456) birlikte başlat
+npm run dev
+```
+
+Tarayıcıda **`http://localhost:5173`** adresini açın.
+
+### Test ve Derleme
+
+```bash
+# 4.968 yazıcı × filament × nozul × geometri kombinasyonu stres testi
+npm test
+
+# TypeScript kontrolü ve üretim derlemesi
+npm run build
+```
+
+---
+
+## Teknoloji Yığını
+
+- **Frontend:** React 19, TypeScript, Vite, Three.js, JSZip, Lucide Icons, Modern CSS (`color-scheme`, `light-dark()`, `color-mix(in oklab)`, native `<dialog>`)
+- **Yerel Köprü:** Node.js, Express, Server-Sent Events (SSE)
+- **Yapay Zeka:** Saf TypeScript MLP Sinir Ağı + 3D Mesh Geometri Motoru + Kendi Kendine Öğrenen Kalibrasyon + Opsiyonel Yerel Ollama Köprüsü

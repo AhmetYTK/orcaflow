@@ -1,0 +1,1268 @@
+/* ==========================================================================
+   OrcaSense AI — Flagship Apple Human Interface Design System (macOS Sequoia)
+   Supports Light & Dark mode natively via color-scheme + light-dark()
+   ========================================================================== */
+
+:root {
+  /* Gradient color-space fallback tokens (visual-effects guide) */
+  --in-oklab: ;
+  --in-oklch: ;
+
+  /* Apple System Color Tokens */
+  --bg-canvas-light: #f5f5f7;
+  --bg-canvas-dark: #000000;
+
+  --bg-surface-light: #ffffff;
+  --bg-surface-dark: #161618;
+
+  --bg-elevated-light: #efeff4;
+  --bg-elevated-dark: #232326;
+
+  --bg-glass-light: rgba(255, 255, 255, 0.78);
+  --bg-glass-dark: rgba(22, 22, 24, 0.78);
+
+  --text-primary-light: #1d1d1f;
+  --text-primary-dark: #f5f5f7;
+
+  --text-secondary-light: #515154;
+  --text-secondary-dark: #a1a1a6;
+
+  --text-tertiary-light: #6e6e73;
+  --text-tertiary-dark: #8e8e93;
+
+  --border-subtle-light: rgba(0, 0, 0, 0.09);
+  --border-subtle-dark: rgba(255, 255, 255, 0.12);
+
+  --border-strong-light: rgba(0, 0, 0, 0.2);
+  --border-strong-dark: rgba(255, 255, 255, 0.24);
+
+  --apple-blue-light: #0071e3;
+  --apple-blue-dark: #0a84ff;
+
+  --apple-green-light: #1e8e3e;
+  --apple-green-dark: #30d158;
+
+  --apple-orange-light: #c86400;
+  --apple-orange-dark: #ff9f0a;
+
+  --apple-purple-light: #8944ab;
+  --apple-purple-dark: #bf5af2;
+
+  --apple-red-light: #d70015;
+  --apple-red-dark: #ff453a;
+
+  /* Default Light Semantic Tokens */
+  --bg-canvas: var(--bg-canvas-light);
+  --bg-surface: var(--bg-surface-light);
+  --bg-elevated: var(--bg-elevated-light);
+  --bg-glass: var(--bg-glass-light);
+  --text-primary: var(--text-primary-light);
+  --text-secondary: var(--text-secondary-light);
+  --text-tertiary: var(--text-tertiary-light);
+  --border-subtle: var(--border-subtle-light);
+  --border-strong: var(--border-strong-light);
+  --apple-blue: var(--apple-blue-light);
+  --apple-green: var(--apple-green-light);
+  --apple-orange: var(--apple-orange-light);
+  --apple-purple: var(--apple-purple-light);
+  --apple-red: var(--apple-red-light);
+
+  /* Fallback for browsers without light-dark() */
+  @media (prefers-color-scheme: dark) {
+    --bg-canvas: var(--bg-canvas-dark);
+    --bg-surface: var(--bg-surface-dark);
+    --bg-elevated: var(--bg-elevated-dark);
+    --bg-glass: var(--bg-glass-dark);
+    --text-primary: var(--text-primary-dark);
+    --text-secondary: var(--text-secondary-dark);
+    --text-tertiary: var(--text-tertiary-dark);
+    --border-subtle: var(--border-subtle-dark);
+    --border-strong: var(--border-strong-dark);
+    --apple-blue: var(--apple-blue-dark);
+    --apple-green: var(--apple-green-dark);
+    --apple-orange: var(--apple-orange-dark);
+    --apple-purple: var(--apple-purple-dark);
+    --apple-red: var(--apple-red-dark);
+  }
+
+  /* Modern light-dark() progressive enhancement */
+  @supports (color: light-dark(white, black)) {
+    --bg-canvas: light-dark(var(--bg-canvas-light), var(--bg-canvas-dark));
+    --bg-surface: light-dark(var(--bg-surface-light), var(--bg-surface-dark));
+    --bg-elevated: light-dark(var(--bg-elevated-light), var(--bg-elevated-dark));
+    --bg-glass: light-dark(var(--bg-glass-light), var(--bg-glass-dark));
+    --text-primary: light-dark(var(--text-primary-light), var(--text-primary-dark));
+    --text-secondary: light-dark(var(--text-secondary-light), var(--text-secondary-dark));
+    --text-tertiary: light-dark(var(--text-tertiary-light), var(--text-tertiary-dark));
+    --border-subtle: light-dark(var(--border-subtle-light), var(--border-subtle-dark));
+    --border-strong: light-dark(var(--border-strong-light), var(--border-strong-dark));
+    --apple-blue: light-dark(var(--apple-blue-light), var(--apple-blue-dark));
+    --apple-green: light-dark(var(--apple-green-light), var(--apple-green-dark));
+    --apple-orange: light-dark(var(--apple-orange-light), var(--apple-orange-dark));
+    --apple-purple: light-dark(var(--apple-purple-light), var(--apple-purple-dark));
+    --apple-red: light-dark(var(--apple-red-light), var(--apple-red-dark));
+  }
+
+  color-scheme: light dark;
+  accent-color: var(--apple-blue);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-xl: 26px;
+  --radius-pill: 999px;
+
+  /* Layered soft Apple shadows (visual-effects guide) */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.04);
+  --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.05), 0 12px 32px rgba(0, 0, 0, 0.08);
+  --shadow-lg: 0 4px 12px rgba(0, 0, 0, 0.08), 0 24px 60px rgba(0, 0, 0, 0.16);
+}
+
+@supports (background: linear-gradient(in oklab, white, black)) {
+  :root {
+    --in-oklab: in oklab;
+    --in-oklch: in oklch;
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  font-family: var(--font-sans);
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  line-height: 1.48;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+  color: inherit;
+}
+
+/* ==========================================================================
+   Navigation Bar (Frosted macOS Glass)
+   ========================================================================== */
+.apple-nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--bg-glass);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.apple-nav-inner {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 11px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.brand-mark {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.brand-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: linear-gradient(145deg var(--in-oklab), #0071e3, #3898ff);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 6px rgba(0, 113, 227, 0.24), 0 8px 18px rgba(0, 113, 227, 0.2);
+}
+
+.brand-title {
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+
+.brand-sub {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  display: block;
+  margin-top: -2px;
+}
+
+.nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ==========================================================================
+   Buttons & Pills
+   ========================================================================== */
+.apple-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  padding: 9px 16px;
+  font-size: 13.5px;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: transform 0.14s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+}
+
+.apple-btn:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+.apple-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.apple-btn-primary {
+  background: linear-gradient(180deg var(--in-oklab), color-mix(in oklab, var(--apple-blue) 92%, white), var(--apple-blue));
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 4px 12px color-mix(in oklab, var(--apple-blue) 28%, transparent);
+}
+
+.apple-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.apple-btn-success {
+  background: var(--apple-green);
+  color: #ffffff;
+  box-shadow: 0 2px 10px color-mix(in oklab, var(--apple-green) 28%, transparent);
+}
+
+.apple-btn-success:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.apple-btn-secondary {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-subtle);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.apple-btn-secondary:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background-color: var(--bg-elevated);
+}
+
+.apple-btn-ghost {
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 8px 11px;
+}
+
+.apple-btn-ghost:hover {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.apple-btn-sm {
+  padding: 6px 12px;
+  font-size: 12.5px;
+}
+
+.apple-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 550;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.apple-pill.online {
+  color: var(--apple-green);
+  border-color: color-mix(in oklab, var(--apple-green) 36%, transparent);
+  background: color-mix(in oklab, var(--apple-green) 11%, transparent);
+}
+
+.apple-pill.blue {
+  color: var(--apple-blue);
+  border-color: color-mix(in oklab, var(--apple-blue) 36%, transparent);
+  background: color-mix(in oklab, var(--apple-blue) 11%, transparent);
+}
+
+.apple-pill.purple {
+  color: var(--apple-purple);
+  border-color: color-mix(in oklab, var(--apple-purple) 36%, transparent);
+  background: color-mix(in oklab, var(--apple-purple) 11%, transparent);
+}
+
+.apple-pill.offline {
+  color: var(--apple-orange);
+  border-color: color-mix(in oklab, var(--apple-orange) 36%, transparent);
+  background: color-mix(in oklab, var(--apple-orange) 11%, transparent);
+}
+
+.pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  display: inline-block;
+  box-shadow: 0 0 0 3px color-mix(in oklab, currentColor 22%, transparent);
+}
+
+/* ==========================================================================
+   Containers & Cards
+   ========================================================================== */
+.page-container {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 22px 24px 72px;
+}
+
+.apple-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Live OrcaSlicer Notification Banner */
+.live-watch-banner {
+  margin-bottom: 18px;
+  padding: 13px 18px;
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--apple-blue) 11%, var(--bg-surface));
+  border: 1px solid color-mix(in oklab, var(--apple-blue) 35%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* Recent OrcaSlicer Projects Strip */
+.orca-recent-strip {
+  margin-bottom: 20px;
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow-x: auto;
+}
+
+.recent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.recent-chip:hover {
+  border-color: var(--apple-blue);
+  background: color-mix(in oklab, var(--apple-blue) 10%, var(--bg-surface));
+}
+
+.recent-chip.active {
+  border-color: var(--apple-blue);
+  color: var(--apple-blue);
+  background: color-mix(in oklab, var(--apple-blue) 12%, var(--bg-surface));
+}
+
+/* ==========================================================================
+   Onboarding Flow
+   ========================================================================== */
+.onboarding-wrapper {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 36px 24px 72px;
+}
+
+.onboarding-hero {
+  text-align: center;
+  margin-bottom: 30px;
+}
+
+.onboarding-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--apple-blue);
+  background: color-mix(in oklab, var(--apple-blue) 11%, transparent);
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  margin-bottom: 14px;
+}
+
+.onboarding-title {
+  font-size: clamp(30px, 4.2vw, 46px);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  margin: 0 0 12px;
+  line-height: 1.08;
+}
+
+.onboarding-subtitle {
+  font-size: 16.5px;
+  color: var(--text-secondary);
+  max-width: 650px;
+  margin: 0 auto;
+}
+
+.filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+
+.brand-pills {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.brand-pill {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  border-radius: var(--radius-pill);
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.brand-pill.active {
+  background: var(--text-primary);
+  color: var(--bg-surface);
+  border-color: transparent;
+}
+
+.apple-search {
+  position: relative;
+  min-width: 240px;
+}
+
+.apple-search input,
+.apple-input {
+  width: 100%;
+  padding: 9px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.apple-search input {
+  padding-left: 36px;
+  border-radius: var(--radius-pill);
+}
+
+.apple-search input:focus,
+.apple-input:focus {
+  border-color: var(--apple-blue);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--apple-blue) 20%, transparent);
+}
+
+.apple-search-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+
+.printer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+  margin-bottom: 26px;
+}
+
+.printer-card {
+  text-align: left;
+  width: 100%;
+  padding: 18px 20px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border-subtle);
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  box-shadow: var(--shadow-sm);
+}
+
+.printer-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-md);
+}
+
+.printer-card.selected {
+  border-color: var(--apple-blue);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--apple-blue) 18%, transparent), var(--shadow-md);
+}
+
+.printer-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.printer-brand {
+  font-size: 11.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+}
+
+.printer-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--apple-blue);
+  background: color-mix(in oklab, var(--apple-blue) 12%, transparent);
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+}
+
+.printer-badge.detected {
+  color: var(--apple-green);
+  background: color-mix(in oklab, var(--apple-green) 14%, transparent);
+}
+
+.printer-name {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.printer-specs {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.printer-volume {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.onboarding-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 45;
+  padding: 14px 24px 18px;
+  background: var(--bg-glass);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  border-top: 1px solid var(--border-subtle);
+  box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.08);
+}
+
+.onboarding-dock-inner {
+  max-width: 1040px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+/* ==========================================================================
+   Main Workspace Layout
+   ========================================================================== */
+.workspace-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.22fr) minmax(0, 0.78fr);
+  gap: 20px;
+  margin-bottom: 24px;
+}
+
+@media (max-width: 980px) {
+  .workspace-top {
+    grid-template-columns: 1fr;
+  }
+}
+
+.viewer-card {
+  position: relative;
+  overflow: hidden;
+  min-height: 460px;
+  display: flex;
+  flex-direction: column;
+}
+
+.viewer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.viewer-canvas-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 390px;
+  background: radial-gradient(
+    circle at 50% 35%,
+    color-mix(in oklab, var(--apple-blue) 8%, var(--bg-elevated)),
+    var(--bg-elevated)
+  );
+}
+
+.viewer-controls-right {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 5;
+}
+
+.viewer-slice-bar {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 14px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--bg-glass);
+  backdrop-filter: saturate(180%) blur(18px);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  row-gap: 8px;
+  column-gap: 14px;
+  flex-wrap: wrap;
+  z-index: 5;
+}
+
+.slice-slider-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.slice-slider-group input[type="range"] {
+  flex: 1;
+  cursor: pointer;
+}
+
+.dropzone-empty {
+  height: 100%;
+  min-height: 370px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 32px;
+  border: 2px dashed var(--border-strong);
+  margin: 16px;
+  border-radius: var(--radius-md);
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+  cursor: pointer;
+}
+
+.dropzone-empty.dragging {
+  border-color: var(--apple-blue);
+  background: color-mix(in oklab, var(--apple-blue) 9%, transparent);
+}
+
+/* Inspector Panel */
+.inspector-card {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.section-label {
+  font-size: 11.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.055em;
+  color: var(--text-tertiary);
+  margin: 0 0 8px;
+}
+
+.segmented-control {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(74px, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.segmented-btn {
+  border: none;
+  background: transparent;
+  padding: 7px 9px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.segmented-btn.active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.09);
+  font-weight: 600;
+}
+
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.metric-tile {
+  background: var(--bg-elevated);
+  border-radius: 13px;
+  padding: 11px 13px;
+  border: 1px solid var(--border-subtle);
+}
+
+.metric-label {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  margin-bottom: 2px;
+}
+
+.metric-value {
+  font-size: 15.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.metric-sub {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+/* Neural Telemetry Strip */
+.neural-strip {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: color-mix(in oklab, var(--apple-purple) 8%, var(--bg-elevated));
+  border: 1px solid color-mix(in oklab, var(--apple-purple) 22%, transparent);
+}
+
+.neural-bars {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+  margin-top: 8px;
+}
+
+/* ==========================================================================
+   3 AI Presets Grid (Slow / Medium / Fast)
+   ========================================================================== */
+.presets-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.presets-title {
+  font-size: 25px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  margin: 0;
+}
+
+.presets-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin-bottom: 24px;
+}
+
+@media (max-width: 1100px) {
+  .presets-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.preset-card {
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  box-shadow: var(--shadow-sm);
+}
+
+.preset-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.preset-card.featured {
+  border-color: var(--apple-green);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--apple-green) 28%, transparent), var(--shadow-md);
+}
+
+.preset-badge-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.preset-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+}
+
+.preset-badge.blue {
+  color: var(--apple-blue);
+  background: color-mix(in oklab, var(--apple-blue) 12%, transparent);
+}
+.preset-badge.green {
+  color: var(--apple-green);
+  background: color-mix(in oklab, var(--apple-green) 12%, transparent);
+}
+.preset-badge.orange {
+  color: var(--apple-orange);
+  background: color-mix(in oklab, var(--apple-orange) 12%, transparent);
+}
+
+.preset-time-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 13px 15px;
+  background: var(--bg-elevated);
+  border-radius: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.preset-time-main {
+  font-size: 25px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.preset-weight {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.flow-gauge {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.score-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.score-row {
+  display: grid;
+  grid-template-columns: 56px 1fr 34px;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.score-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.score-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+.score-fill.blue { background: var(--apple-blue); }
+.score-fill.green { background: var(--apple-green); }
+.score-fill.orange { background: var(--apple-orange); }
+.score-fill.purple { background: var(--apple-purple); }
+
+.param-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.param-item {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+}
+
+.param-key {
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+}
+
+.param-val {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ai-reasons {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.ai-reasons li {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.json-details {
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  padding: 8px 12px;
+  font-size: 12px;
+}
+
+.json-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text-secondary);
+  user-select: none;
+}
+
+.json-preview {
+  margin: 10px 0 2px;
+  padding: 10px;
+  border-radius: 9px;
+  background: var(--bg-canvas);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  max-height: 180px;
+  overflow: auto;
+  color: var(--text-primary);
+}
+
+.preset-actions {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+/* ==========================================================================
+   Bottom Grid: Self-Learning Calibration + Local AI Copilot
+   ========================================================================== */
+.intelligence-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  gap: 20px;
+}
+
+@media (max-width: 980px) {
+  .intelligence-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.feedback-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.feedback-chip {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  border-radius: 12px;
+  padding: 9px 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 155px;
+}
+
+.feedback-chip:hover {
+  border-color: var(--apple-blue);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Copilot Chat (iMessage Inspired) */
+.copilot-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 360px;
+}
+
+.copilot-messages {
+  flex: 1;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  max-height: 310px;
+  overflow-y: auto;
+}
+
+.chat-bubble {
+  max-width: 88%;
+  padding: 10px 14px;
+  border-radius: 18px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+.chat-bubble.user {
+  align-self: flex-end;
+  background: var(--apple-blue);
+  color: #ffffff;
+  border-bottom-right-radius: 5px;
+}
+
+.chat-bubble.assistant {
+  align-self: flex-start;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border-bottom-left-radius: 5px;
+  border: 1px solid var(--border-subtle);
+}
+
+.chat-engine-tag {
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+  margin-top: 5px;
+  display: block;
+}
+
+.copilot-prompts {
+  display: flex;
+  gap: 6px;
+  padding: 0 18px 10px;
+  flex-wrap: wrap;
+}
+
+.prompt-chip {
+  font-size: 11.5px;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.prompt-chip:hover {
+  border-color: var(--apple-blue);
+  color: var(--apple-blue);
+}
+
+.copilot-input-row {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+/* ==========================================================================
+   Native <dialog> Modals (Modern Web Guidance compliant)
+   ========================================================================== */
+dialog.apple-dialog {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xl);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lg);
+  padding: 0;
+  width: min(760px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+}
+
+/* MANDATORY (both rules): prevent page scroll chaining behind modal dialog */
+dialog.apple-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.apple-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 22px;
+  border-bottom: 1px solid var(--border-subtle);
+  position: sticky;
+  top: 0;
+  background: var(--bg-glass);
+  backdrop-filter: saturate(180%) blur(18px);
+}
+
+.dialog-body {
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.arch-layer-card {
+  padding: 15px 17px;
+  border-radius: 15px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Toast notification */
+.apple-toast {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 100;
+  max-width: 440px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  padding: 14px 18px;
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  animation: slideUp 0.22s ease;
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Forced Colors Mode accessibility fallback */
+@media (forced-colors: active) {
+  .apple-card,
+  .printer-card,
+  .preset-card,
+  .apple-btn,
+  dialog.apple-dialog {
+    border: 1px solid CanvasText;
+  }
+  .printer-card.selected,
+  .preset-card.featured {
+    outline: 2px solid Highlight;
+  }
+}

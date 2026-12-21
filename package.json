@@ -1,0 +1,32 @@
+{
+  "name": "orcaflow",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -n \"ORCA,WEB\" -c \"cyan,blue\" \"node server/index.mjs\" \"vite\"",
+    "dev:web": "vite",
+    "dev:server": "node server/index.mjs",
+    "build": "tsc && vite build",
+    "test": "esbuild tests/stress-test.ts --bundle --platform=node --format=esm --outfile=tests/.stress-test.mjs && node tests/.stress-test.mjs",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "jszip": "^3.10.2",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "three": "^0.176.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@types/three": "^0.176.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}

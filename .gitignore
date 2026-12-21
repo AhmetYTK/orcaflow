@@ -1,0 +1,8 @@
+node_modules/
+dist/
+tests/.stress-test.mjs
+.env
+.env.local
+.DS_Store
+Thumbs.db
+*.log
