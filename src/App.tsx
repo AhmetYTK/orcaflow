@@ -77,6 +77,15 @@ interface ToastState {
 const STORAGE_PRINTER_KEY = 'orcasense_selected_printer_id';
 const STORAGE_CUSTOM_PRINTERS_KEY = 'orcasense_custom_printers_v1';
 const STORAGE_SLICER_KEY = 'orcaflow_slicer_target_v1';
+const STORAGE_PALETTE_KEY = 'orcaflow_palette_v1';
+
+type PaletteId = 'graphite' | 'linear' | 'nord';
+
+const PALETTES: { id: PaletteId; label: string; swatch: string }[] = [
+  { id: 'graphite', label: 'Apple Graphite (Varsayılan)', swatch: '#4f86f7' },
+  { id: 'linear', label: 'Linear Midnight', swatch: '#5e6ad2' },
+  { id: 'nord', label: 'Nord Frost (Göz Dostu)', swatch: '#7aa2c7' },
+];
 
 const EMPTY_BRIDGE: BridgeState = {
   connected: false,
@@ -134,6 +143,10 @@ export const App: React.FC = () => {
   });
   const [toast, setToast] = useState<ToastState | null>(null);
   const [theme, setTheme] = useState<'system' | 'light' | 'dark'>('system');
+  const [palette, setPalette] = useState<PaletteId>(() => {
+    const saved = localStorage.getItem(STORAGE_PALETTE_KEY);
+    return saved === 'linear' || saved === 'nord' ? saved : 'graphite';
+  });
   const [archModalOpen, setArchModalOpen] = useState<boolean>(false);
   const [customModalOpen, setCustomModalOpen] = useState<boolean>(false);
   const [calibration, setCalibration] = useState<PrinterCalibrationWeights>(() =>
@@ -158,6 +171,13 @@ export const App: React.FC = () => {
     if (theme === 'system') root.removeAttribute('data-theme');
     else root.setAttribute('data-theme', theme);
   }, [theme]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    localStorage.setItem(STORAGE_PALETTE_KEY, palette);
+    if (palette === 'graphite') root.removeAttribute('data-palette');
+    else root.setAttribute('data-palette', palette);
+  }, [palette]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_SLICER_KEY, slicerTarget);
@@ -581,6 +601,22 @@ export const App: React.FC = () => {
                 <span>Profiller</span>
               </button>
             )}
+
+            <div className="palette-picker" role="radiogroup" aria-label="Renk teması">
+              {PALETTES.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={palette === p.id}
+                  aria-label={p.label}
+                  title={p.label}
+                  className={`palette-dot ${palette === p.id ? 'active' : ''}`}
+                  style={{ backgroundColor: p.swatch }}
+                  onClick={() => setPalette(p.id)}
+                />
+              ))}
+            </div>
 
             <button
               type="button"

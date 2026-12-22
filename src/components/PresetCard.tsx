@@ -173,7 +173,7 @@ export const PresetCard: React.FC<Props> = ({
       <div className="preset-actions">
         <button
           type="button"
-          className={`apple-btn ${isFeatured || slicerTarget === 'bambu' ? 'apple-btn-success' : 'apple-btn-primary'}`}
+          className={`apple-btn ${isFeatured ? 'apple-btn-primary' : slicerTarget === 'bambu' ? 'apple-btn-success' : 'apple-btn-accent'}`}
           disabled={installing}
           onClick={() => onInstallToSlicer(preset)}
         >
