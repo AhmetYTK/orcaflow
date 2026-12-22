@@ -504,9 +504,18 @@ export const App: React.FC = () => {
       <header className="apple-nav">
         <div className="apple-nav-inner">
           <div className="brand-mark">
-            <div className="brand-icon" aria-hidden="true">
-              <Layers size={18} />
-            </div>
+            <img
+              src="/orcaflow-logo.jpg"
+              alt="OrcaFlow Logo"
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 10,
+                objectFit: 'cover',
+                border: '1px solid var(--border-strong)',
+                boxShadow: 'var(--shadow-sm)',
+              }}
+            />
             <div>
               <div className="brand-title">OrcaFlow</div>
               <span className="brand-sub">by Arakesit Studios</span>
