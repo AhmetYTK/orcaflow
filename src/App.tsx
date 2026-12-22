@@ -5,6 +5,7 @@ import {
   Brain,
   CheckCircle2,
   Cpu,
+  Download,
   FileBox,
   FolderOpen,
   Layers,
@@ -25,6 +26,7 @@ import {
   parseModelFile,
 } from './engine/meshAnalyzer';
 import { generateRecommendations, PrintPresetRecommendation } from './engine/aiAdvisor';
+import { SLICERS, SlicerTarget } from './engine/slicerProfiles';
 import {
   applyPrintFeedback,
   FEEDBACK_OPTIONS,
@@ -47,14 +49,23 @@ interface RecentProject {
   modifiedAt: number;
 }
 
-interface OrcaStatus {
-  connected: boolean;
-  orcaDirDetected: boolean;
-  orcaVersion?: string | null;
-  detectedMachine?: string | null;
+interface SingleSlicerBridgeStatus {
+  target: SlicerTarget;
+  installed: boolean;
+  dirDetected: boolean;
   processDir?: string;
+  activeAccountFolder?: string;
+  cloudUserId?: string | null;
   executablePath?: string | null;
+  version?: string | null;
+  detectedMachine?: string | null;
+  existingProfiles?: string[];
   recentProjects?: RecentProject[];
+}
+
+interface BridgeState {
+  connected: boolean;
+  slicers: Record<SlicerTarget, SingleSlicerBridgeStatus>;
 }
 
 interface ToastState {
@@ -65,6 +76,15 @@ interface ToastState {
 
 const STORAGE_PRINTER_KEY = 'orcasense_selected_printer_id';
 const STORAGE_CUSTOM_PRINTERS_KEY = 'orcasense_custom_printers_v1';
+const STORAGE_SLICER_KEY = 'orcaflow_slicer_target_v1';
+
+const EMPTY_BRIDGE: BridgeState = {
+  connected: false,
+  slicers: {
+    orca: { target: 'orca', installed: false, dirDetected: false, recentProjects: [] },
+    bambu: { target: 'bambu', installed: false, dirDetected: false, recentProjects: [] },
+  },
+};
 
 export const App: React.FC = () => {
   const [customPrinters, setCustomPrinters] = useState<PrinterSpec[]>(() => {
@@ -78,6 +98,11 @@ export const App: React.FC = () => {
 
   const allPrinters = useMemo(() => [...PRINTERS, ...customPrinters], [customPrinters]);
 
+  const [slicerTarget, setSlicerTarget] = useState<SlicerTarget>(() => {
+    const saved = localStorage.getItem(STORAGE_SLICER_KEY);
+    return saved === 'bambu' ? 'bambu' : 'orca';
+  });
+
   const [selectedPrinter, setSelectedPrinter] = useState<PrinterSpec | null>(() => {
     const saved = localStorage.getItem(STORAGE_PRINTER_KEY);
     if (!saved) return null;
@@ -88,7 +113,7 @@ export const App: React.FC = () => {
   const [filament, setFilament] = useState<FilamentSpec>(FILAMENTS[1]); // Hyper PLA default
   const [nozzle, setNozzle] = useState<number>(0.4);
   const [analysis, setAnalysis] = useState<MeshAnalysis | null>(null);
-  const [activeRecentId, setActiveRecentId] = useState<string | null>(null);
+  const [activeRecentKey, setActiveRecentKey] = useState<string | null>(null);
   const [visualMode, setVisualMode] = useState<ViewerVisualMode>('overhang');
   const [slicePercent, setSlicePercent] = useState<number>(100);
   const [cameraPreset, setCameraPreset] = useState<'iso' | 'front' | 'top'>('iso');
@@ -97,8 +122,12 @@ export const App: React.FC = () => {
   const [dragging, setDragging] = useState<boolean>(false);
   const [loadingModel, setLoadingModel] = useState<boolean>(false);
   const [installingMode, setInstallingMode] = useState<string | null>(null);
-  const [orcaStatus, setOrcaStatus] = useState<OrcaStatus>({ connected: false, orcaDirDetected: false });
-  const [liveUpdateBanner, setLiveUpdateBanner] = useState<{ id: string; name: string } | null>(null);
+  const [bridgeState, setBridgeState] = useState<BridgeState>(EMPTY_BRIDGE);
+  const [liveUpdateBanner, setLiveUpdateBanner] = useState<{
+    slicer: SlicerTarget;
+    id: string;
+    name: string;
+  } | null>(null);
   const [ollamaInfo, setOllamaInfo] = useState<{ available: boolean; models: string[] }>({
     available: false,
     models: [],
@@ -112,6 +141,10 @@ export const App: React.FC = () => {
   );
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const activeSlicerInfo = bridgeState.slicers[slicerTarget];
+  const activeSlicerMeta = SLICERS[slicerTarget];
+  const activeSlicerReadyOnDisk = bridgeState.connected && activeSlicerInfo.dirDetected;
 
   const showToast = useCallback((next: ToastState) => {
     setToast(next);
@@ -127,48 +160,71 @@ export const App: React.FC = () => {
   }, [theme]);
 
   useEffect(() => {
+    localStorage.setItem(STORAGE_SLICER_KEY, slicerTarget);
+  }, [slicerTarget]);
+
+  useEffect(() => {
     if (selectedPrinter) {
       setCalibration(loadCalibration(selectedPrinter.id));
     }
   }, [selectedPrinter]);
 
-  // Fetch OrcaSlicer bridge status & optional local Ollama status
-  const refreshOrcaStatus = useCallback(() => {
-    fetch('/api/orca/status')
+  // Fetch Dual-Slicer bridge status & optional local Ollama status
+  const refreshBridgeStatus = useCallback(() => {
+    fetch('/api/slicers/status')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (data) setOrcaStatus(data);
+        if (data && data.slicers) {
+          setBridgeState(data);
+        }
       })
-      .catch(() => setOrcaStatus({ connected: false, orcaDirDetected: false }));
+      .catch(() => setBridgeState(EMPTY_BRIDGE));
   }, []);
 
   useEffect(() => {
-    refreshOrcaStatus();
+    refreshBridgeStatus();
     fetch('/api/ai/ollama-status')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data) setOllamaInfo(data);
       })
       .catch(() => {});
-  }, [refreshOrcaStatus]);
+  }, [refreshBridgeStatus]);
 
-  // Live SSE Watcher for OrcaSlicer project updates!
+  // Live Dual SSE Watcher for both OrcaSlicer.conf and BambuStudio.conf
   useEffect(() => {
-    if (!orcaStatus.connected) return;
-    const es = new EventSource('/api/orca/watch-events');
+    if (!bridgeState.connected) return;
+    const es = new EventSource('/api/slicers/watch-events');
     es.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);
-        if (msg.type === 'orca_project_updated' && msg.project) {
-          setLiveUpdateBanner({ id: msg.project.id, name: msg.project.name });
-          refreshOrcaStatus();
+        if (msg.type === 'slicer_project_updated' && msg.project) {
+          setLiveUpdateBanner({
+            slicer: msg.slicer === 'bambu' ? 'bambu' : 'orca',
+            id: msg.project.id,
+            name: msg.project.name,
+          });
+          refreshBridgeStatus();
         }
       } catch {
         // ignore
       }
     };
     return () => es.close();
-  }, [orcaStatus.connected, refreshOrcaStatus]);
+  }, [bridgeState.connected, refreshBridgeStatus]);
+
+  const handleSwitchSlicer = (next: SlicerTarget) => {
+    if (next === slicerTarget) return;
+    setSlicerTarget(next);
+    showToast({
+      type: 'success',
+      title: `${SLICERS[next].label} Modu Aktif`,
+      detail:
+        next === 'bambu'
+          ? 'Profiller Bambu Studio şemasına (uyumlu @BBL mirası + adaptivecubic dolgu) göre güncellendi.'
+          : 'Profiller OrcaSlicer şemasına (tüm 69 yazıcı + crosshatch dolgu) göre güncellendi.',
+    });
+  };
 
   const handleSelectPrinter = (printer: PrinterSpec) => {
     setSelectedPrinter(printer);
@@ -201,7 +257,7 @@ export const App: React.FC = () => {
     async (file: File) => {
       if (!selectedPrinter) return;
       setLoadingModel(true);
-      setActiveRecentId(null);
+      setActiveRecentKey(null);
       try {
         const result = await parseModelFile(file, selectedPrinter.buildVolume);
         setAnalysis(result);
@@ -224,22 +280,22 @@ export const App: React.FC = () => {
     [selectedPrinter, showToast]
   );
 
-  const handleLoadRecentOrcaProject = async (proj: { id: string; name: string }) => {
+  const handleLoadRecentProject = async (sourceSlicer: SlicerTarget, proj: { id: string; name: string }) => {
     if (!selectedPrinter) return;
     setLoadingModel(true);
-    setActiveRecentId(proj.id);
+    setActiveRecentKey(`${sourceSlicer}:${proj.id}`);
     setLiveUpdateBanner(null);
     try {
-      const resp = await fetch(`/api/orca/recent-file/${encodeURIComponent(proj.id)}`);
-      if (!resp.ok) throw new Error('OrcaSlicer proje dosyası okunamadı.');
+      const resp = await fetch(`/api/slicer/${sourceSlicer}/recent-file/${encodeURIComponent(proj.id)}`);
+      if (!resp.ok) throw new Error('Proje dosyası okunamadı.');
       const buffer = await resp.arrayBuffer();
       const result = await parseModelArrayBuffer(buffer, proj.name, selectedPrinter.buildVolume);
       setAnalysis(result);
       setSlicePercent(100);
       showToast({
         type: 'success',
-        title: 'OrcaSlicer Projesi Yüklendi',
-        detail: `${proj.name} doğrudan OrcaSlicer geçmişinizden alındı ve 3 profil hesaplandı.`,
+        title: `${SLICERS[sourceSlicer].label} Projesi Yüklendi`,
+        detail: `${proj.name} analiz edildi — ${activeSlicerMeta.label} için 3 profil hazırlandı.`,
       });
     } catch (err) {
       showToast({
@@ -254,21 +310,21 @@ export const App: React.FC = () => {
 
   const handleLoadDemo = (type: 'sculpture' | 'mechanical' | 'bridge') => {
     if (!selectedPrinter) return;
-    setActiveRecentId(null);
+    setActiveRecentKey(null);
     const demo = createDemoModel(type, selectedPrinter.buildVolume);
     setAnalysis(demo);
     setSlicePercent(100);
     showToast({
       type: 'success',
       title: 'Örnek 3D Model Hazır',
-      detail: `${demo.fileName} analiz edildi (${demo.analysisTimeMs} ms) — 3 AI profili oluşturuldu.`,
+      detail: `${demo.fileName} analiz edildi (${demo.analysisTimeMs} ms) — ${activeSlicerMeta.label} profilleri oluşturuldu.`,
     });
   };
 
   const advisorBundle = useMemo(() => {
     if (!selectedPrinter || !analysis) return null;
-    return generateRecommendations(selectedPrinter, filament, analysis, nozzle, calibration);
-  }, [selectedPrinter, filament, analysis, nozzle, calibration]);
+    return generateRecommendations(selectedPrinter, filament, analysis, nozzle, calibration, slicerTarget);
+  }, [selectedPrinter, filament, analysis, nozzle, calibration, slicerTarget]);
 
   const handleDownloadJson = (preset: PrintPresetRecommendation) => {
     const blob = new Blob([JSON.stringify(preset.orcaJson, null, 2)], { type: 'application/json' });
@@ -280,19 +336,19 @@ export const App: React.FC = () => {
     URL.revokeObjectURL(url);
     showToast({
       type: 'success',
-      title: 'Profil İndirildi',
-      detail: `${preset.orcaProfileName}.json indirildi.`,
+      title: `${activeSlicerMeta.label} Profili İndirildi`,
+      detail: `${preset.orcaProfileName}.json indirildi. ${activeSlicerMeta.label} > Dosya > İçe Aktar ile yükleyebilirsiniz.`,
     });
   };
 
-  const handleInstallToOrca = async (preset: PrintPresetRecommendation) => {
-    if (!orcaStatus.connected) {
+  const handleInstallToSlicer = async (preset: PrintPresetRecommendation) => {
+    if (!activeSlicerReadyOnDisk) {
       handleDownloadJson(preset);
       return;
     }
     setInstallingMode(preset.mode);
     try {
-      const resp = await fetch('/api/orca/install-profile', {
+      const resp = await fetch(`/api/slicer/${slicerTarget}/install-profile`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -304,13 +360,13 @@ export const App: React.FC = () => {
       if (!resp.ok) throw new Error(data.error || 'Kayıt başarısız.');
       showToast({
         type: 'success',
-        title: 'OrcaSlicer Profili Eklendi',
-        detail: `"${data.profileName}" doğrudan OrcaSlicer kullanıcı profillerinize kaydedildi.`,
+        title: `${activeSlicerMeta.label} Profili Eklendi`,
+        detail: `"${data.profileName}" doğrudan ${activeSlicerMeta.label} (${data.accountFolder}) klasörüne kaydedildi.`,
       });
     } catch (err) {
       showToast({
         type: 'error',
-        title: 'OrcaSlicer Köprü Hatası',
+        title: `${activeSlicerMeta.label} Köprü Hatası`,
         detail: err instanceof Error ? err.message : 'Profil yazılamadı.',
       });
     } finally {
@@ -319,10 +375,14 @@ export const App: React.FC = () => {
   };
 
   const handleInstallAllThree = async () => {
-    if (!advisorBundle || !orcaStatus.connected) return;
+    if (!advisorBundle) return;
+    if (!activeSlicerReadyOnDisk) {
+      for (const p of advisorBundle.presets) handleDownloadJson(p);
+      return;
+    }
     setInstallingMode('all');
     try {
-      const resp = await fetch('/api/orca/install-bundle', {
+      const resp = await fetch(`/api/slicer/${slicerTarget}/install-bundle`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -334,10 +394,11 @@ export const App: React.FC = () => {
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || 'Toplu kayıt başarısız.');
+      const dative = slicerTarget === 'bambu' ? 'Bambu Studio’ya' : 'OrcaSlicer’a';
       showToast({
         type: 'success',
-        title: '3 Profil Birden OrcaSlicer’a Eklendi',
-        detail: `Yavaş, Orta ve Hızlı profillerinin tamamı OrcaSlicer kullanıcı klasörüne yazıldı.`,
+        title: `3 Profil Birden ${dative} Eklendi`,
+        detail: `Yavaş, Orta ve Hızlı profilleri ${activeSlicerMeta.label} (${data.accountFolder}) klasörüne yazıldı.`,
       });
     } catch (err) {
       showToast({
@@ -371,8 +432,8 @@ export const App: React.FC = () => {
     });
   };
 
-  const handleOpenOrcaFolder = async () => {
-    await fetch('/api/orca/open-folder', { method: 'POST' }).catch(() => {});
+  const handleOpenSlicerFolder = async () => {
+    await fetch(`/api/slicer/${slicerTarget}/open-folder`, { method: 'POST' }).catch(() => {});
   };
 
   const cycleTheme = () => {
@@ -394,8 +455,28 @@ export const App: React.FC = () => {
   const currentSliceMm = analysis ? ((slicePercent / 100) * analysis.dimensions.z).toFixed(1) : '0';
   const currentSliceLayer =
     analysis && advisorBundle
-      ? Math.max(1, Math.round(((slicePercent / 100) * analysis.dimensions.z) / advisorBundle.presets[1].keyMetrics.layerHeight))
+      ? Math.max(
+          1,
+          Math.round(((slicePercent / 100) * analysis.dimensions.z) / advisorBundle.presets[1].keyMetrics.layerHeight)
+        )
       : 1;
+
+  // Choose recent projects: prefer active slicer's projects, fallback to the other slicer if available
+  const activeRecentProjects = activeSlicerInfo.recentProjects || [];
+  const fallbackSlicer: SlicerTarget = slicerTarget === 'bambu' ? 'orca' : 'bambu';
+  const fallbackRecentProjects = bridgeState.slicers[fallbackSlicer].recentProjects || [];
+  const displayedRecentSource: SlicerTarget =
+    activeRecentProjects.length > 0 ? slicerTarget : fallbackRecentProjects.length > 0 ? fallbackSlicer : slicerTarget;
+  const displayedRecentList =
+    activeRecentProjects.length > 0 ? activeRecentProjects : fallbackRecentProjects;
+
+  const detectedMachineForOnboarding =
+    bridgeState.slicers[slicerTarget].detectedMachine ||
+    bridgeState.slicers.orca.detectedMachine ||
+    bridgeState.slicers.bambu.detectedMachine;
+
+  const isNonBambuInBambuMode =
+    slicerTarget === 'bambu' && selectedPrinter && selectedPrinter.brand !== 'Bambu Lab';
 
   return (
     <div>
@@ -410,6 +491,38 @@ export const App: React.FC = () => {
               <div className="brand-title">OrcaFlow</div>
               <span className="brand-sub">Yerel 3D Baskı Yapay Zekası · 0 ₺ API</span>
             </div>
+          </div>
+
+          {/* Dual-Slicer Apple Segmented Switcher */}
+          <div className="slicer-switcher" role="tablist" aria-label="Hedef 3D Dilimleyici">
+            {(['orca', 'bambu'] as SlicerTarget[]).map((t) => {
+              const active = slicerTarget === t;
+              const info = bridgeState.slicers[t];
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={`slicer-tab ${active ? `active ${t}` : ''}`}
+                  onClick={() => handleSwitchSlicer(t)}
+                  title={SLICERS[t].tagline}
+                >
+                  <span>{SLICERS[t].label}</span>
+                  {info.dirDetected && (
+                    <span
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: '50%',
+                        background: active ? '#ffffff' : 'var(--apple-green)',
+                      }}
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           <div className="nav-actions">
@@ -433,32 +546,36 @@ export const App: React.FC = () => {
               onClick={() => setArchModalOpen(true)}
             >
               <Brain size={14} style={{ color: 'var(--apple-purple)' }} aria-hidden="true" />
-              <span>API’sız AI Mimarisi</span>
+              <span>API’sız AI</span>
             </button>
 
             <span
-              className={`apple-pill ${orcaStatus.orcaDirDetected ? 'online' : 'offline'}`}
-              title={orcaStatus.processDir || 'Yerel OrcaSlicer köprü durumu'}
+              className={`apple-pill ${activeSlicerReadyOnDisk ? 'online' : 'offline'}`}
+              title={activeSlicerInfo.processDir || `${activeSlicerMeta.label} köprü durumu`}
             >
-              {orcaStatus.orcaDirDetected ? (
+              {activeSlicerReadyOnDisk ? (
                 <>
                   <span className="pulse-dot" aria-hidden="true" />
-                  <span>{orcaStatus.orcaVersion ? `${orcaStatus.orcaVersion} Bağlı` : 'OrcaSlicer Bağlı'}</span>
+                  <span>
+                    {activeSlicerInfo.version
+                      ? `${activeSlicerInfo.version} Bağlı`
+                      : `${activeSlicerMeta.label} Bağlı`}
+                  </span>
                 </>
               ) : (
                 <>
                   <Cpu size={13} aria-hidden="true" />
-                  <span>Çevrimdışı Mod</span>
+                  <span>{activeSlicerMeta.label} · JSON Modu</span>
                 </>
               )}
             </span>
 
-            {orcaStatus.orcaDirDetected && (
+            {activeSlicerReadyOnDisk && (
               <button
                 type="button"
                 className="apple-btn apple-btn-ghost apple-btn-sm"
-                onClick={handleOpenOrcaFolder}
-                title="OrcaSlicer Profil Klasörünü Aç"
+                onClick={handleOpenSlicerFolder}
+                title={`${activeSlicerMeta.label} Profil Klasörünü Aç`}
               >
                 <FolderOpen size={15} aria-hidden="true" />
                 <span>Profiller</span>
@@ -482,7 +599,7 @@ export const App: React.FC = () => {
         <PrinterOnboarding
           printers={allPrinters}
           initialPrinterId={selectedPrinter?.id}
-          detectedMachineName={orcaStatus.detectedMachine}
+          detectedMachineName={detectedMachineForOnboarding}
           onSelectPrinter={handleSelectPrinter}
           onOpenCustomModal={() => setCustomModalOpen(true)}
         />
@@ -500,20 +617,21 @@ export const App: React.FC = () => {
             }}
           />
 
-          {/* Live OrcaSlicer Watcher Banner */}
+          {/* Live Dual-Slicer Watcher Banner */}
           {liveUpdateBanner && (
             <div className="live-watch-banner" role="status">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <Sparkles size={18} style={{ color: 'var(--apple-blue)' }} aria-hidden="true" />
                 <span>
-                  <strong>OrcaSlicer’da yeni proje algılandı:</strong> {liveUpdateBanner.name}
+                  <strong>{SLICERS[liveUpdateBanner.slicer].label}’da yeni proje algılandı:</strong>{' '}
+                  {liveUpdateBanner.name}
                 </span>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button
                   type="button"
                   className="apple-btn apple-btn-primary apple-btn-sm"
-                  onClick={() => handleLoadRecentOrcaProject(liveUpdateBanner)}
+                  onClick={() => handleLoadRecentProject(liveUpdateBanner.slicer, liveUpdateBanner)}
                 >
                   Hemen Analiz Et
                 </button>
@@ -528,27 +646,60 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {/* Real OrcaSlicer Recent .3MF Projects Quick-Import Strip */}
-          {orcaStatus.recentProjects && orcaStatus.recentProjects.length > 0 && (
-            <section className="apple-card orca-recent-strip" aria-label="OrcaSlicer son projeleri">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexShrink: 0 }}>
-                <FileBox size={16} style={{ color: 'var(--apple-blue)' }} aria-hidden="true" />
-                <span style={{ fontSize: 12.5, fontWeight: 650, color: 'var(--text-secondary)' }}>
-                  OrcaSlicer Son Projeler:
+          {/* Non-Bambu Printer in Bambu Studio Mode Advisory Banner */}
+          {isNonBambuInBambuMode && (
+            <div className="compat-banner" role="note">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <AlertTriangle size={17} style={{ color: 'var(--apple-orange)', flexShrink: 0 }} aria-hidden="true" />
+                <span>
+                  <strong>Bambu Studio Modu:</strong> Bambu Studio resmi olarak Bambu Lab yazıcılarına odaklanır.{' '}
+                  <strong>{selectedPrinter.brand} {selectedPrinter.model}</strong> için en yüksek yerel uyumluluk{' '}
+                  <strong>OrcaSlicer</strong> modundadır (yine de Bambu Studio uyumlu JSON indirebilirsiniz).
                 </span>
               </div>
-              {orcaStatus.recentProjects.map((proj) => (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button
-                  key={proj.id}
                   type="button"
-                  className={`recent-chip ${activeRecentId === proj.id ? 'active' : ''}`}
-                  onClick={() => handleLoadRecentOrcaProject(proj)}
-                  title={`${proj.name} (${proj.sizeKb} KB) — Tek tıkla 3D analiz et`}
+                  className="apple-btn apple-btn-primary apple-btn-sm"
+                  onClick={() => handleSwitchSlicer('orca')}
                 >
-                  <span>{proj.name}</span>
-                  <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>{proj.sizeKb} KB</span>
+                  OrcaSlicer’a Geç
                 </button>
-              ))}
+                <button
+                  type="button"
+                  className="apple-btn apple-btn-secondary apple-btn-sm"
+                  onClick={() => setShowOnboarding(true)}
+                >
+                  Bambu Lab Yazıcı Seç
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Recent .3MF Projects Quick-Import Strip */}
+          {displayedRecentList.length > 0 && (
+            <section className="apple-card orca-recent-strip" aria-label="Dilimleyici son projeleri">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexShrink: 0 }}>
+                <FileBox size={16} style={{ color: activeSlicerMeta.accentVar }} aria-hidden="true" />
+                <span style={{ fontSize: 12.5, fontWeight: 650, color: 'var(--text-secondary)' }}>
+                  {SLICERS[displayedRecentSource].label} Son Projeler:
+                </span>
+              </div>
+              {displayedRecentList.map((proj) => {
+                const key = `${displayedRecentSource}:${proj.id}`;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`recent-chip ${activeRecentKey === key ? 'active' : ''}`}
+                    onClick={() => handleLoadRecentProject(displayedRecentSource, proj)}
+                    title={`${proj.name} (${proj.sizeKb} KB) — Tek tıkla 3D analiz et`}
+                  >
+                    <span>{proj.name}</span>
+                    <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>{proj.sizeKb} KB</span>
+                  </button>
+                );
+              })}
             </section>
           )}
 
@@ -605,7 +756,7 @@ export const App: React.FC = () => {
                       className="apple-btn apple-btn-ghost apple-btn-sm"
                       onClick={() => {
                         setAnalysis(null);
-                        setActiveRecentId(null);
+                        setActiveRecentKey(null);
                       }}
                       title="Modeli kapat ve demo/yükleme ekranına dön"
                     >
@@ -642,7 +793,6 @@ export const App: React.FC = () => {
                       cameraTrigger={cameraTrigger}
                     />
 
-                    {/* Quick Camera Angle Controls */}
                     <div className="viewer-controls-right">
                       {(['iso', 'front', 'top'] as const).map((cam) => (
                         <button
@@ -665,7 +815,6 @@ export const App: React.FC = () => {
                       ))}
                     </div>
 
-                    {/* Interactive Layer Slice Plane Slider */}
                     <div className="viewer-slice-bar">
                       <div className="slice-slider-group">
                         <Sliders size={14} style={{ color: 'var(--apple-blue)', flexShrink: 0 }} aria-hidden="true" />
@@ -702,11 +851,6 @@ export const App: React.FC = () => {
                   <div
                     className={`dropzone-empty ${dragging ? 'dragging' : ''}`}
                     onClick={() => fileInputRef.current?.click()}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click();
-                    }}
                   >
                     <div className="brand-icon" style={{ width: 54, height: 54, borderRadius: 16, marginBottom: 14 }}>
                       <Upload size={24} />
@@ -715,8 +859,8 @@ export const App: React.FC = () => {
                       {loadingModel ? '3D Geometri Analiz Ediliyor...' : '3D Modelinizi Buraya Bırakın'}
                     </h2>
                     <p style={{ margin: '0 0 20px', fontSize: 14, color: 'var(--text-secondary)', maxWidth: 420 }}>
-                      <strong>.3MF</strong>, <strong>.STL</strong> veya <strong>.OBJ</strong> yükleyin — ya da yukarıdaki
-                      OrcaSlicer Son Projelerinizden birine tıklayın.
+                      <strong>.3MF</strong>, <strong>.STL</strong> veya <strong>.OBJ</strong> yükleyin —{' '}
+                      <strong>{activeSlicerMeta.label}</strong> için Yavaş / Orta / Hızlı profilleri anında hesaplayalım.
                     </p>
                     <div
                       style={{ display: 'flex', gap: 9, flexWrap: 'wrap', justifyContent: 'center' }}
@@ -862,7 +1006,6 @@ export const App: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Local Neural MLP Live Telemetry */}
                     <div className="neural-strip">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
                         <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -923,29 +1066,33 @@ export const App: React.FC = () => {
               <div className="presets-header">
                 <div>
                   <div className="section-label">
-                    {selectedPrinter.brand} {selectedPrinter.model} · {filament.name} · {nozzle} mm Nozul
+                    {activeSlicerMeta.label} Şeması · {selectedPrinter.brand} {selectedPrinter.model} · {filament.name} ·{' '}
+                    {nozzle} mm Nozul
                   </div>
-                  <h2 className="presets-title">Yapay Zeka Baskı Profilleri</h2>
+                  <h2 className="presets-title">{activeSlicerMeta.label} Baskı Profilleri</h2>
                 </div>
 
                 <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                   <span className="apple-pill">
                     <Sparkles size={13} aria-hidden="true" />
-                    <span>%100 Yerel Hesaplandı · Akış Limiti {advisorBundle.effectiveMvs} mm³/s</span>
+                    <span>Akış Limiti {advisorBundle.effectiveMvs} mm³/s</span>
                   </span>
-                  {orcaStatus.connected && (
-                    <button
-                      type="button"
-                      className="apple-btn apple-btn-primary apple-btn-sm"
-                      disabled={installingMode === 'all'}
-                      onClick={handleInstallAllThree}
-                    >
-                      <Send size={14} aria-hidden="true" />
-                      <span>
-                        {installingMode === 'all' ? 'Ekleniyor...' : '3 Profili Birden OrcaSlicer’a Ekle'}
-                      </span>
-                    </button>
-                  )}
+
+                  <button
+                    type="button"
+                    className={`apple-btn ${slicerTarget === 'bambu' ? 'apple-btn-success' : 'apple-btn-primary'} apple-btn-sm`}
+                    disabled={installingMode === 'all'}
+                    onClick={handleInstallAllThree}
+                  >
+                    {activeSlicerReadyOnDisk ? <Send size={14} aria-hidden="true" /> : <Download size={14} aria-hidden="true" />}
+                    <span>
+                      {installingMode === 'all'
+                        ? 'Ekleniyor...'
+                        : activeSlicerReadyOnDisk
+                        ? `3 Profili Birden ${slicerTarget === 'bambu' ? 'Bambu Studio’ya' : 'OrcaSlicer’a'} Ekle`
+                        : `3 ${activeSlicerMeta.label} Profilini İndir`}
+                    </span>
+                  </button>
                 </div>
               </div>
 
@@ -954,9 +1101,10 @@ export const App: React.FC = () => {
                   <PresetCard
                     key={preset.mode}
                     preset={preset}
-                    orcaConnected={orcaStatus.connected}
+                    slicerTarget={slicerTarget}
+                    slicerReadyOnDisk={activeSlicerReadyOnDisk}
                     installing={installingMode === preset.mode || installingMode === 'all'}
-                    onInstallToOrca={handleInstallToOrca}
+                    onInstallToSlicer={handleInstallToSlicer}
                     onDownloadJson={handleDownloadJson}
                   />
                 ))}
@@ -974,8 +1122,8 @@ export const App: React.FC = () => {
                     {selectedPrinter.model} Baskı Geri Bildirimi
                   </h3>
                   <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
-                    Aldığınız baskı sonucunu işaretleyin; yerel AI yazıcınızın gerçek davranışını öğrenip tüm profilleri
-                    otomatik kalibre etsin.
+                    Aldığınız baskı sonucunu işaretleyin; yerel AI yazıcınızın gerçek davranışını öğrenip hem OrcaSlicer
+                    hem Bambu Studio profillerini otomatik kalibre etsin.
                   </p>
                 </div>
                 {calibration.feedbackCount > 0 && (
@@ -1031,6 +1179,7 @@ export const App: React.FC = () => {
                 analysis,
                 advisor: advisorBundle,
                 calibration,
+                slicerTarget,
               }}
               ollamaAvailable={ollamaInfo.available}
               ollamaModel={ollamaInfo.models[0]}
@@ -1047,7 +1196,9 @@ export const App: React.FC = () => {
         calibration={calibration}
         ollamaAvailable={ollamaInfo.available}
         ollamaModels={ollamaInfo.models}
-        orcaDetected={orcaStatus.orcaDirDetected}
+        orcaDetected={bridgeState.slicers.orca.dirDetected}
+        bambuDetected={bridgeState.slicers.bambu.dirDetected}
+        bambuCloudUserId={bridgeState.slicers.bambu.cloudUserId}
       />
 
       <CustomPrinterModal

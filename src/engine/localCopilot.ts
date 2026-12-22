@@ -2,6 +2,7 @@ import { FilamentSpec, PrinterSpec } from '../data/printers';
 import { MeshAnalysis } from './meshAnalyzer';
 import { AdvisorBundle } from './aiAdvisor';
 import { PrinterCalibrationWeights } from './calibrationMemory';
+import { SLICERS, SlicerTarget } from './slicerProfiles';
 
 export interface CopilotMessage {
   id: string;
@@ -17,6 +18,7 @@ export interface CopilotContext {
   analysis: MeshAnalysis | null;
   advisor: AdvisorBundle | null;
   calibration: PrinterCalibrationWeights;
+  slicerTarget: SlicerTarget;
 }
 
 /**
@@ -57,8 +59,10 @@ export async function askLocalCopilot(
 function buildSystemPrompt(ctx: CopilotContext): string {
   const m = ctx.analysis;
   const med = ctx.advisor?.presets[1];
+  const slicerName = SLICERS[ctx.slicerTarget].label;
   return [
     `Sen OrcaFlow yerel 3D baskı uzmanısın. Türkçe, net ve teknik olarak doğru cevap ver.`,
+    `Hedef Dilimleyici: ${slicerName}.`,
     `Aktif Yazıcı: ${ctx.printer.brand} ${ctx.printer.model} (${ctx.printer.kinematics}, maks ${ctx.printer.maxSpeedMmS} mm/s, ${ctx.printer.maxAccelMmS2} mm/s²).`,
     `Aktif Filament: ${ctx.filament.name} (Nozul ${ctx.filament.nozzleTempC}°C, Tabla ${ctx.filament.bedTempC}°C).`,
     m
@@ -115,6 +119,12 @@ function generateOfflineExpertAnswer(rawQuestion: string, ctx: CopilotContext): 
   // 5. Stringing / Retraction
   if (q.includes('iplik') || q.includes('string') || q.includes('sızma') || q.includes('retract')) {
     return `${printer.model} (${printer.extruder}) için ${filament.name} geri çekme mesafesi **${(filament.retractionMm + calibration.retractionDeltaMm).toFixed(2)} mm** olarak hesaplandı.\n\nİpliklenme için:\n1. Filamentin nemli olmamasına dikkat edin (özellikle PETG/TPU).\n2. Sıcaklığı 5°C düşürmeyi deneyin (${filament.nozzleTempC - 5}°C).\n3. Aşağıdan **"İpliklenme"** butonuna tıklarsanız AI bir sonraki OrcaSlicer profilinde retraction değerini +0.15 mm otomatik artırır.`;
+  }
+
+  // 5.5 Bambu Studio vs OrcaSlicer questions
+  if (q.includes('bambu studio') || q.includes('orca') || q.includes('fark') || q.includes('dilimleyici')) {
+    const activeName = SLICERS[ctx.slicerTarget].label;
+    return `Şu an **${activeName}** modundasınız:\n\n• **Bambu Studio Modu:** Profilleri Bambu Studio şemasına (uyumlu \`@BBL\` mirasları, \`adaptivecubic\` hızlı dolgu, \`compatible_printers\` alanları) göre üretir ve 10 haneli Bambu Cloud kullanıcı klasörünü (\`%APPDATA%\\BambuStudio\\user\\<ID>\\process\`) otomatik bulup yazar.\n• **OrcaSlicer Modu:** 69 yazıcının tamamını (Creality, Prusa, Elegoo, Voron, FLSUN dahil) yerel olarak destekler, \`crosshatch\` dolgu ve gelişmiş ekstrüder anahtarlarını kullanır.\n\nÜst çubuktan tek tıkla iki dilimleyici arasında geçiş yapabilirsiniz.`;
   }
 
   // 6. How zero-API AI works

@@ -2,6 +2,12 @@ import { FilamentSpec, PrinterSpec } from '../data/printers';
 import { MeshAnalysis } from './meshAnalyzer';
 import { NeuralInferenceOutput, runLocalNeuralInference } from './localNeuralEngine';
 import { DEFAULT_WEIGHTS, PrinterCalibrationWeights } from './calibrationMemory';
+import {
+  buildSlicerProcessJson,
+  resolveInfillPattern,
+  resolveSlicerInherits,
+  SlicerTarget,
+} from './slicerProfiles';
 
 export type PresetMode = 'slow' | 'medium' | 'fast';
 
@@ -40,6 +46,7 @@ export interface PrintPresetRecommendation {
   };
   orcaProfileName: string;
   orcaJson: Record<string, unknown>;
+  slicerTarget: SlicerTarget;
 }
 
 export interface AdvisorBundle {
@@ -47,6 +54,7 @@ export interface AdvisorBundle {
   presets: PrintPresetRecommendation[];
   effectiveMvs: number;
   calibrationActive: boolean;
+  slicerTarget: SlicerTarget;
 }
 
 function clamp(val: number, min: number, max: number): number {
@@ -74,7 +82,8 @@ export function generateRecommendations(
   filament: FilamentSpec,
   analysis: MeshAnalysis,
   nozzleDiameter = 0.4,
-  calibration?: PrinterCalibrationWeights
+  calibration?: PrinterCalibrationWeights,
+  slicerTarget: SlicerTarget = 'orca'
 ): AdvisorBundle {
   const cal = calibration || DEFAULT_WEIGHTS(printer.id);
   const neural = runLocalNeuralInference(printer, filament, analysis);
@@ -155,7 +164,7 @@ export function generateRecommendations(
       topShells = 3;
       bottomShells = 3;
       infillDensity = isMechanical ? 15 : 10;
-      infillPattern = 'crosshatch';
+      infillPattern = resolveInfillPattern('fast', slicerTarget);
       wallGenerator = analysis.thinWallRisk > 65 ? 'arachne' : 'classic';
     }
 
@@ -248,7 +257,9 @@ export function generateRecommendations(
         `${printer.model} fiziksel sınırına (${mvsBudget.toFixed(1)}/${effectiveMvs} mm³/s akış, ${defaultAccel} mm/s² ivme) optimize edildi; ${layerHeight} mm katman ve ${lineWidth.toFixed(2)} mm hat ile geçiş sayısı azaltıldı.`
       );
       reasons.push(
-        `Crosshatch (%${infillDensity}) çaprazsız hızlı dolgu ile nozul sürtme riski olmadan maksimum hıza çıkıldı.`
+        slicerTarget === 'bambu'
+          ? `Bambu Studio uyumlu Adaptive Cubic (%${infillDensity}) hızlı dolgu seçilerek yüksek hızda çarpışma riski ortadan kaldırıldı.`
+          : `Crosshatch (%${infillDensity}) çaprazsız hızlı dolgu ile nozul sürtme riski olmadan maksimum hıza çıkıldı.`
       );
     }
 
@@ -278,54 +289,43 @@ export function generateRecommendations(
       reasons.push(`Kendi kendine öğrenen yazıcı kalibrasyonu aktif: ${cal.lastFeedbackLabel}.`);
     }
 
-    const cleanModel = analysis.fileName.replace(/\.[^/.]+$/, '').slice(0, 26);
+    const cleanModel = analysis.fileName.replace(/\.[^/.]+$/, '').slice(0, 24);
     const modeLabelTr = mode === 'slow' ? 'Yavas_Kalite' : mode === 'medium' ? 'Orta_Dengeli' : 'Hizli_Max';
-    const orcaProfileName = `OrcaFlow ${modeLabelTr} (${cleanModel}) @${printer.shortName}`;
+    const slicerPrefix = slicerTarget === 'bambu' ? 'OrcaFlow Bambu' : 'OrcaFlow';
+    const orcaProfileName = `${slicerPrefix} ${modeLabelTr} (${cleanModel}) @${printer.shortName}`;
 
-    const orcaJson: Record<string, unknown> = {
-      type: 'process',
-      from: 'User',
-      name: orcaProfileName,
-      print_settings_id: orcaProfileName,
-      inherits: printer.orcaInherits[mode],
-      version: '2.3.2.75',
-      layer_height: String(layerHeight),
-      initial_layer_print_height: String(Math.max(0.2, layerHeight)),
-      line_width: String(Number(lineWidth.toFixed(2))),
-      outer_wall_line_width: String(Number(lineWidth.toFixed(2))),
-      inner_wall_line_width: String(Number((lineWidth * 1.05).toFixed(2))),
-      wall_loops: String(wallLoops),
-      wall_generator: wallGenerator,
-      top_shell_layers: String(topShells),
-      bottom_shell_layers: String(bottomShells),
-      sparse_infill_density: `${infillDensity}%`,
-      sparse_infill_pattern: infillPattern,
-      outer_wall_speed: String(outerWallSpeed),
-      inner_wall_speed: String(innerWallSpeed),
-      sparse_infill_speed: String(infillSpeed),
-      internal_solid_infill_speed: String(innerWallSpeed),
-      top_surface_speed: String(Math.min(outerWallSpeed, 120)),
-      initial_layer_speed: String(initialLayerSpeed),
-      initial_layer_infill_speed: String(Math.round(initialLayerSpeed * 1.5)),
-      travel_speed: String(travelSpeed),
-      bridge_speed: String(bridgeSpeed),
-      overhang_3_4_speed: String(overhangSpeed50),
-      default_acceleration: String(defaultAccel),
-      outer_wall_acceleration: String(outerWallAccel),
-      inner_wall_acceleration: String(Math.round(defaultAccel * 0.85)),
-      initial_layer_acceleration: '600',
-      enable_support: needsSupport ? '1' : '0',
-      support_type: supportType,
-      support_threshold_angle: severeOverhang ? '42' : '45',
-      brim_type: brimType,
-      brim_width: needsBrim ? '5' : '0',
-      seam_position: mode === 'slow' ? 'back' : 'aligned',
-      reduce_crossing_wall: mode === 'fast' ? '0' : '1',
-      elefant_foot_compensation: '0.15',
-      retraction_length: [String(retractionLen)],
-      print_extruder_id: ['1'],
-      print_extruder_variant: [printer.extruder],
-    };
+    const orcaJson = buildSlicerProcessJson(
+      {
+        profileName: orcaProfileName,
+        inherits: resolveSlicerInherits(printer, mode, slicerTarget),
+        layerHeight,
+        lineWidth,
+        wallLoops,
+        wallGenerator,
+        topShells,
+        bottomShells,
+        infillDensity,
+        infillPattern,
+        outerWallSpeed,
+        innerWallSpeed,
+        infillSpeed,
+        initialLayerSpeed,
+        travelSpeed,
+        bridgeSpeed,
+        overhangSpeed50,
+        defaultAccel,
+        outerWallAccel,
+        needsSupport,
+        supportType,
+        severeOverhang,
+        brimType,
+        needsBrim,
+        mode,
+        retractionLen,
+        extruderVariant: printer.extruder,
+      },
+      slicerTarget
+    );
 
     const meta =
       mode === 'slow'
@@ -389,6 +389,7 @@ export function generateRecommendations(
       },
       orcaProfileName,
       orcaJson,
+      slicerTarget,
     };
   });
 
@@ -404,5 +405,6 @@ export function generateRecommendations(
     presets,
     effectiveMvs,
     calibrationActive: cal.feedbackCount > 0,
+    slicerTarget,
   };
 }

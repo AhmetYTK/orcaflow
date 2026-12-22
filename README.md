@@ -1,6 +1,6 @@
 # OrcaFlow
 
-**OrcaFlow**, **OrcaSlicer** ile canlı entegre çalışan, **%100 yerel (0 ₺ API maliyetli)** yapay zekalı 3D baskı profil oluşturucu ve 3D geometri analiz uygulamasıdır. Apple Human Interface Guidelines (SF Pro / Inter, buzlu cam, Açık/Koyu tema) tasarım diliyle geliştirilmiştir.
+**OrcaFlow**, hem **OrcaSlicer** hem de **Bambu Studio** ile canlı entegre çalışan, **%100 yerel (0 ₺ API maliyetli)** yapay zekalı 3D baskı profil oluşturucu ve 3D geometri analiz uygulamasıdır. Apple Human Interface Guidelines (SF Pro / Inter, buzlu cam, Açık/Koyu tema) tasarım diliyle geliştirilmiştir.
 
 ---
 
@@ -11,11 +11,12 @@
   - **Yavaş · Maksimum Kalite:** İnce katman, düşük dış duvar hızı/ivmesi, Arachne duvar üreteci.
   - **Orta · Akıllı Denge:** Dış duvar yüzey kalitesini koruyarak iç duvar ve dolguyu hızlandırır.
   - **Hızlı · Maksimum Performans:** Yazıcının gerçek hacimsel akış (MVS) ve ivme sınırına kadar eksik ekstrüzyon olmadan optimize eder.
-- **Gerçek OrcaSlicer Entegrasyonu:**
-  - Kurulu yazıcınızı `OrcaSlicer.conf` üzerinden otomatik algılar.
-  - OrcaSlicer'da son açtığınız gerçek `.3mf` projelerini üst şeritte listeler ve tek tıkla 3D sahneye yükler.
-  - Canlı izleyici (SSE) ile OrcaSlicer'da yeni bir proje kaydedildiğinde anında bildirim verir.
-  - Oluşturulan 3 profili tek tıkla doğrudan OrcaSlicer kullanıcı profil klasörüne (`.json` + `.info`) yazar.
+- **Çift Dilimleyici Entegrasyonu (OrcaSlicer + Bambu Studio):**
+  - Üst çubuktan tek tıkla **OrcaSlicer** ve **Bambu Studio** modları arasında geçiş yapın.
+  - Her iki dilimleyici için özel JSON şeması üretir (OrcaSlicer'da `crosshatch` ve ekstrüder alanları; Bambu Studio'da uyumlu `@BBL` mirasları, `adaptivecubic` dolgu ve temizlenmiş process anahtarları).
+  - `OrcaSlicer.conf` ve `BambuStudio.conf` (10 haneli Bambu Cloud kullanıcı klasörü dahil) üzerinden kurulu yazıcıyı ve son `.3mf` projelerini otomatik algılar.
+  - Çift canlı izleyici (SSE) ile her iki dilimleyicide yeni proje kaydedildiğinde anında bildirim verir.
+  - Oluşturulan 3 profili tek tıkla doğrudan ilgili dilimleyicinin kullanıcı profil klasörüne (`.json` + `.info`) yazar veya `.json` olarak indirir.
 - **Etkileşimli 3D Stüdyo Görüntüleyici (`.3MF` / `.STL` / `.OBJ`):**
   - **Sarkma Haritası**, **Stüdyo Gümüş** ve **Kafes** görünüm modları.
   - **Canlı Katman Kesiti (Z-Slice)** kaydırıcısı ile modelinizi milimetre/katman bazında anlık kesme.
@@ -60,7 +61,7 @@ Tarayıcıda **`http://localhost:5173`** adresini açın.
 ### Test ve Derleme
 
 ```bash
-# 4.968 yazıcı × filament × nozul × geometri kombinasyonu stres testi
+# 9.936 çift dilimleyici AI/şema kombinasyonu + izole Bambu Studio Cloud köprü testi
 npm test
 
 # TypeScript kontrolü ve üretim derlemesi

@@ -221,6 +221,57 @@ select {
   flex-wrap: wrap;
 }
 
+.slicer-switcher {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  gap: 2px;
+}
+
+.slicer-tab {
+  border: none;
+  background: transparent;
+  padding: 6px 13px;
+  border-radius: var(--radius-pill);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.16s ease;
+}
+
+.slicer-tab.active.orca {
+  background: var(--apple-blue);
+  color: #ffffff;
+  box-shadow: 0 2px 8px color-mix(in oklab, var(--apple-blue) 32%, transparent);
+}
+
+.slicer-tab.active.bambu {
+  background: var(--apple-green);
+  color: #ffffff;
+  box-shadow: 0 2px 8px color-mix(in oklab, var(--apple-green) 32%, transparent);
+}
+
+.compat-banner {
+  margin-bottom: 18px;
+  padding: 13px 18px;
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--apple-orange) 10%, var(--bg-surface));
+  border: 1px solid color-mix(in oklab, var(--apple-orange) 35%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
 /* ==========================================================================
    Buttons & Pills
    ========================================================================== */

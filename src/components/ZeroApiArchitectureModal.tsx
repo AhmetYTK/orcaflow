@@ -11,6 +11,8 @@ interface Props {
   ollamaAvailable: boolean;
   ollamaModels: string[];
   orcaDetected: boolean;
+  bambuDetected: boolean;
+  bambuCloudUserId?: string | null;
 }
 
 export const ZeroApiArchitectureModal: React.FC<Props> = ({
@@ -21,6 +23,8 @@ export const ZeroApiArchitectureModal: React.FC<Props> = ({
   ollamaAvailable,
   ollamaModels,
   orcaDetected,
+  bambuDetected,
+  bambuCloudUserId,
 }) => {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [hasWebGpu, setHasWebGpu] = useState<boolean>(false);
@@ -160,18 +164,22 @@ export const ZeroApiArchitectureModal: React.FC<Props> = ({
         </div>
 
         <div className="arch-layer-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong>4. Doğrudan OrcaSlicer Köprüsü & Opsiyonel Yerel LLM (Ollama / WebGPU)</strong>
-            <span className={`apple-pill ${orcaDetected ? 'online' : 'offline'}`}>
-              {orcaDetected ? 'OrcaSlicer Canlı Bağlı' : 'Manuel JSON Modu'}
-            </span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <strong>4. Çift Dilimleyici Köprüsü (OrcaSlicer + Bambu Studio) & Yerel LLM</strong>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <span className={`apple-pill ${orcaDetected ? 'online' : 'offline'}`}>
+                OrcaSlicer: {orcaDetected ? 'Bağlı' : 'JSON Modu'}
+              </span>
+              <span className={`apple-pill ${bambuDetected ? 'online' : 'offline'}`}>
+                Bambu Studio: {bambuDetected ? (bambuCloudUserId ? `Cloud #${bambuCloudUserId}` : 'Bağlı') : 'JSON Modu'}
+              </span>
+            </div>
           </div>
           <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)' }}>
-            Yerel köprü, <code>OrcaSlicer.conf</code> içindeki son <code>.3MF</code> projelerinizi canlı izler ve
-            oluşturulan profilleri doğrudan <code>%APPDATA%\OrcaSlicer\user\default\process</code> klasörüne yazar.
-            İleride doğal dil sohbetini daha da genişletmek isterseniz bilgisayarınıza ücretsiz{' '}
-            <strong>Ollama</strong> (ör. <code>ollama run qwen2.5:3b</code>) kurmanız yeterlidir — OrcaFlow
-            otomatik algılayıp sıfır ücretle bağlanır.
+            Yerel köprü hem <code>OrcaSlicer.conf</code> hem de <code>BambuStudio.conf</code> (10 haneli Bambu Cloud
+            hesap klasörü dahil) dosyalarını canlı izler; seçili dilimleyiciye özel şemayla (<code>crosshatch</code> vs{' '}
+            <code>adaptivecubic</code>, temizlenmiş Bambu process anahtarları) doğrudan kullanıcı profillerinize yazar.
+            Bilgisayarınıza ücretsiz <strong>Ollama</strong> kurarsanız yerel LLM sohbeti de otomatik devreye girer.
           </p>
         </div>
       </div>

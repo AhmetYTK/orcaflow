@@ -11,15 +11,32 @@ interface Props {
 const QUICK_PROMPTS = [
   'Neden destek açtın/kapattın?',
   'Hızlı modda akış yeter mi?',
+  'OrcaSlicer vs Bambu Studio farkı?',
   'Köşelerde iz/titreşim oluyor',
   'API olmadan nasıl çalışıyor?',
 ];
 
 function renderRichText(text: string): React.ReactNode {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**')) {
       return <strong key={idx}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('`') && part.endsWith('`')) {
+      return (
+        <code
+          key={idx}
+          style={{
+            fontFamily: 'var(--font-mono)',
+            fontSize: '0.9em',
+            padding: '1px 5px',
+            borderRadius: 5,
+            background: 'color-mix(in oklab, var(--text-primary) 10%, transparent)',
+          }}
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
     }
     return <React.Fragment key={idx}>{part}</React.Fragment>;
   });

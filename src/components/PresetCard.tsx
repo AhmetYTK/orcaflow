@@ -1,12 +1,14 @@
 import React from 'react';
 import { CheckCircle2, Code2, Download, Flame, Gauge, Send, Sparkles, Zap } from 'lucide-react';
 import { PrintPresetRecommendation } from '../engine/aiAdvisor';
+import { SLICERS, SlicerTarget } from '../engine/slicerProfiles';
 
 interface Props {
   preset: PrintPresetRecommendation;
-  orcaConnected: boolean;
+  slicerTarget: SlicerTarget;
+  slicerReadyOnDisk: boolean;
   installing: boolean;
-  onInstallToOrca: (preset: PrintPresetRecommendation) => void;
+  onInstallToSlicer: (preset: PrintPresetRecommendation) => void;
   onDownloadJson: (preset: PrintPresetRecommendation) => void;
 }
 
@@ -19,14 +21,17 @@ function formatDuration(minutes: number): string {
 
 export const PresetCard: React.FC<Props> = ({
   preset,
-  orcaConnected,
+  slicerTarget,
+  slicerReadyOnDisk,
   installing,
-  onInstallToOrca,
+  onInstallToSlicer,
   onDownloadJson,
 }) => {
   const isFeatured = preset.mode === 'medium';
   const ModeIcon =
     preset.mode === 'slow' ? Sparkles : preset.mode === 'medium' ? Gauge : Flame;
+  const slicerLabel = SLICERS[slicerTarget].label;
+  const dativeLabel = slicerTarget === 'bambu' ? 'Bambu Studio’ya' : 'OrcaSlicer’a';
 
   return (
     <article className={`preset-card ${isFeatured ? 'featured' : ''}`}>
@@ -160,7 +165,7 @@ export const PresetCard: React.FC<Props> = ({
       <details className="json-details">
         <summary>
           <Code2 size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} aria-hidden="true" />
-          OrcaSlicer JSON Parametrelerini İncele
+          {slicerLabel} JSON Parametrelerini İncele
         </summary>
         <pre className="json-preview">{JSON.stringify(preset.orcaJson, null, 2)}</pre>
       </details>
@@ -168,21 +173,21 @@ export const PresetCard: React.FC<Props> = ({
       <div className="preset-actions">
         <button
           type="button"
-          className={`apple-btn ${isFeatured ? 'apple-btn-success' : 'apple-btn-primary'}`}
+          className={`apple-btn ${isFeatured || slicerTarget === 'bambu' ? 'apple-btn-success' : 'apple-btn-primary'}`}
           disabled={installing}
-          onClick={() => onInstallToOrca(preset)}
+          onClick={() => onInstallToSlicer(preset)}
         >
-          <Send size={15} aria-hidden="true" />
+          {slicerReadyOnDisk ? <Send size={15} aria-hidden="true" /> : <Download size={15} aria-hidden="true" />}
           <span>
             {installing
-              ? 'OrcaSlicer’a Yazılıyor...'
-              : orcaConnected
-              ? 'OrcaSlicer’a Doğrudan Ekle'
-              : 'OrcaSlicer Profili İndir (.json)'}
+              ? `${dativeLabel} Yazılıyor...`
+              : slicerReadyOnDisk
+              ? `${dativeLabel} Doğrudan Ekle`
+              : `${slicerLabel} Profili İndir (.json)`}
           </span>
         </button>
 
-        {orcaConnected && (
+        {slicerReadyOnDisk && (
           <button
             type="button"
             className="apple-btn apple-btn-secondary"
