@@ -505,15 +505,13 @@ export const App: React.FC = () => {
         <div className="apple-nav-inner">
           <div className="brand-mark">
             <img
-              src="/orcaflow-logo.jpg"
+              src="/orcaflow-logo.png"
               alt="OrcaFlow Logo"
               style={{
-                width: 38,
-                height: 38,
-                borderRadius: 10,
+                width: 36,
+                height: 36,
+                borderRadius: 9,
                 objectFit: 'cover',
-                border: '1px solid var(--border-strong)',
-                boxShadow: 'var(--shadow-sm)',
               }}
             />
             <div>

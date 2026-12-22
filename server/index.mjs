@@ -3,6 +3,7 @@ import cors from 'cors';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { execFile, spawn } from 'node:child_process';
 
 const app = express();
@@ -482,8 +483,46 @@ app.post('/api/ai/ollama-chat', async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`[OrcaFlow Bridge] http://localhost:${PORT} üzerinde çalışıyor`);
-  console.log(`[OrcaFlow Bridge] OrcaSlicer:   ${resolveSlicerUserProfileInfo('orca').processDir}`);
-  console.log(`[OrcaFlow Bridge] Bambu Studio: ${resolveSlicerUserProfileInfo('bambu').processDir}`);
-});
+export function startBridgeServer(options = {}) {
+  const host = options.host || '127.0.0.1';
+  const preferredPort = options.port ?? PORT;
+  const staticDir = options.staticDir || null;
+
+  if (staticDir && fs.existsSync(staticDir)) {
+    app.use(express.static(staticDir));
+    app.get(/^(?!\/api\/).*/, (_req, res) => {
+      res.sendFile(path.join(staticDir, 'index.html'));
+    });
+  }
+
+  return new Promise((resolve, reject) => {
+    const server = app.listen(preferredPort, host, () => {
+      const addr = server.address();
+      const actualPort = typeof addr === 'object' && addr ? addr.port : preferredPort;
+      console.log(`[OrcaFlow Bridge] http://${host}:${actualPort} üzerinde çalışıyor`);
+      console.log(`[OrcaFlow Bridge] OrcaSlicer:   ${resolveSlicerUserProfileInfo('orca').processDir}`);
+      console.log(`[OrcaFlow Bridge] Bambu Studio: ${resolveSlicerUserProfileInfo('bambu').processDir}`);
+      resolve({ server, port: actualPort, host });
+    });
+
+    server.on('error', (err) => {
+      if (err && err.code === 'EADDRINUSE' && options.fallbackEphemeral) {
+        const fallbackServer = app.listen(0, host, () => {
+          const addr = fallbackServer.address();
+          const actualPort = typeof addr === 'object' && addr ? addr.port : 0;
+          console.log(`[OrcaFlow Bridge] Port ${preferredPort} doluydu, http://${host}:${actualPort} açıldı`);
+          resolve({ server: fallbackServer, port: actualPort, host });
+        });
+        fallbackServer.on('error', reject);
+      } else {
+        reject(err);
+      }
+    });
+  });
+}
+
+// Auto-start when invoked directly via `node server/index.mjs`
+const currentFile = fileURLToPath(import.meta.url);
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(currentFile)) {
+  startBridgeServer({ port: PORT });
+}

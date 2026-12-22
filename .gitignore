@@ -1,5 +1,6 @@
 node_modules/
 dist/
+release/
 tests/.stress-test.mjs
 .env
 .env.local

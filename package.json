@@ -1,15 +1,65 @@
 {
   "name": "orcaflow",
   "version": "1.0.0",
+  "description": "OrcaFlow by Arakesit Studios — Yerel Yapay Zekalı OrcaSlicer & Bambu Studio 3D Baskı Asistanı",
+  "author": "Arakesit Studios",
   "private": true,
   "type": "module",
+  "main": "electron/main.mjs",
   "scripts": {
     "dev": "concurrently -n \"ORCA,WEB\" -c \"cyan,blue\" \"node server/index.mjs\" \"vite\"",
     "dev:web": "vite",
     "dev:server": "node server/index.mjs",
+    "electron:start": "npm run build && electron .",
     "build": "tsc && vite build",
+    "build:exe": "npm run build && electron-builder --win",
     "test": "esbuild tests/stress-test.ts --bundle --platform=node --format=esm --outfile=tests/.stress-test.mjs && node tests/.stress-test.mjs && node tests/bambu-bridge-test.mjs",
     "preview": "vite preview"
+  },
+  "build": {
+    "appId": "com.arakesitstudios.orcaflow",
+    "productName": "OrcaFlow",
+    "copyright": "Copyright © 2026 Arakesit Studios",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "server/**/*",
+      "electron/**/*",
+      "build/icon.png",
+      "build/icon.ico",
+      "package.json"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "OrcaFlow",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "artifactName": "OrcaFlow-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "OrcaFlow-Portable-${version}.exe"
+    }
   },
   "dependencies": {
     "cors": "^2.8.5",
@@ -26,6 +76,8 @@
     "@types/three": "^0.176.0",
     "@vitejs/plugin-react": "^4.4.1",
     "concurrently": "^9.1.2",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "typescript": "^5.8.3",
     "vite": "^6.3.5"
   }

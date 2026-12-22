@@ -46,14 +46,28 @@
 
 ---
 
-## Kurulum ve Çalıştırma
+## Windows Masaüstü Uygulaması (`.exe`)
+
+Hazır kurulum ve taşınabilir sürümleri doğrudan **[GitHub Releases](https://github.com/AhmetYTK/orcaflow/releases/latest)** sayfasından indirebilirsiniz:
+- **`OrcaFlow-Setup-1.0.0.exe`** — Klasik Windows kurulum sihirbazı (Masaüstü ve Başlat Menüsü kısayolu oluşturur).
+- **`OrcaFlow-Portable-1.0.0.exe`** — Kurulum gerektirmeyen tek dosya taşınabilir sürüm.
+
+---
+
+## Kurulum ve Geliştirme
 
 ```bash
 # Bağımlılıkları yükle
 npm install
 
-# Web arayüzü (5173) + OrcaSlicer yerel köprüsünü (3456) birlikte başlat
+# Web arayüzü (5173) + OrcaSlicer/Bambu Studio yerel köprüsünü (3456) birlikte başlat
 npm run dev
+
+# Masaüstü uygulamasını (Electron) yerel olarak çalıştır
+npm run electron:start
+
+# Windows .exe (Setup + Portable) paketlerini oluştur
+npm run build:exe
 ```
 
 Tarayıcıda **`http://localhost:5173`** adresini açın.
