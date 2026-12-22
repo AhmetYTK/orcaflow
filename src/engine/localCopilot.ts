@@ -51,9 +51,9 @@ export async function askLocalCopilot(
     }
   }
 
-  // Tier-1: Instant Offline Contextual Expert Engine (0 ms network, 0 TL)
+  // Tier-1: Instant Offline Contextual Expert Engine
   const text = generateOfflineExpertAnswer(question, ctx);
-  return { text, engineTag: 'Yerel Nöral-Fizik Motoru (Çevrimdışı)' };
+  return { text, engineTag: 'Arakesit AI Motoru' };
 }
 
 function buildSystemPrompt(ctx: CopilotContext): string {
@@ -127,14 +127,21 @@ function generateOfflineExpertAnswer(rawQuestion: string, ctx: CopilotContext): 
     return `Şu an **${activeName}** modundasınız:\n\n• **Bambu Studio Modu:** Profilleri Bambu Studio şemasına (uyumlu \`@BBL\` mirasları, \`adaptivecubic\` hızlı dolgu, \`compatible_printers\` alanları) göre üretir ve 10 haneli Bambu Cloud kullanıcı klasörünü (\`%APPDATA%\\BambuStudio\\user\\<ID>\\process\`) otomatik bulup yazar.\n• **OrcaSlicer Modu:** 69 yazıcının tamamını (Creality, Prusa, Elegoo, Voron, FLSUN dahil) yerel olarak destekler, \`crosshatch\` dolgu ve gelişmiş ekstrüder anahtarlarını kullanır.\n\nÜst çubuktan tek tıkla iki dilimleyici arasında geçiş yapabilirsiniz.`;
   }
 
-  // 6. How zero-API AI works
-  if (q.includes('api') || q.includes('ücret') || q.includes('ucret') || q.includes('nasıl çalış') || q.includes('offline') || q.includes('çevrimdışı')) {
-    return `OrcaFlow **0 ₺ API maliyeti** ile %100 bilgisayarınızda çalışır:\n\n1. **3D Geometri Motoru:** STL/OBJ/3MF dosyasındaki tüm üçgenleri tarayıcı belleğinde matematiksel olarak analiz eder.\n2. **Yerel Sinir Ağı (MLP):** 12 geometri + yazıcı özelliğini <1 ms içinde işleyerek yüzey hassasiyeti, hız payı, destek güveni ve yapışma riski üretir.\n3. **Kendi Kendine Öğrenen Kalibrasyon:** Verdiğiniz baskı geri bildirimleri bilgisayarınızda saklanır ve ${printer.model} için ağırlıkları günceller.\n4. **Opsiyonel Ücretsiz Yerel LLM:** Bilgisayarınızda Ollama kuruluysa otomatik bağlanır; kurulu değilse bu çevrimdışı uzman motor anında yanıt verir.`;
+  // 6. How local AI engine works
+  if (
+    q.includes('analiz') ||
+    q.includes('nasıl çalış') ||
+    q.includes('nasil calis') ||
+    q.includes('api') ||
+    q.includes('offline') ||
+    q.includes('çevrimdışı')
+  ) {
+    return `**Arakesit Studios OrcaFlow** modeli tamamen bilgisayarınızda 4 katmanda analiz eder:\n\n1. **3D Geometri Motoru:** \`.3MF\`, \`.STL\` ve \`.OBJ\` dosyasındaki tüm üçgenleri tarayarak 45°/55° sarkmaları, köprüleri ve ağırlık merkezi stabilitesini ölçer.\n2. **Yerel Sinir Ağı (MLP):** 12 geometri ve yazıcı parametresini <1 ms içinde işleyerek yüzey hassasiyeti, hız payı, destek güveni ve yapışma riski üretir.\n3. **Kendi Kendine Öğrenen Kalibrasyon:** Baskı sonrası verdiğiniz geri bildirimlerle ${printer.model} için ağırlıkları sürekli optimize eder.\n4. **Çift Dilimleyici Köprüsü:** OrcaSlicer ve Bambu Studio için özel şemalı profilleri doğrudan bilgisayarınızdaki kullanıcı klasörüne yazar.`;
   }
 
   // 7. Default comprehensive summary for current model & printer
   if (analysis && med && slow && fast) {
-    return `**${analysis.fileName}** için **${printer.brand} ${printer.model}** (${filament.name}) özetim:\n\n• **Geometri:** ${analysis.dimensions.x} × ${analysis.dimensions.y} × ${analysis.dimensions.z} mm · Detay ${analysis.detailScore}/100 · Stabilite ${analysis.stabilityScore}/100.\n• **Önerilen Mod:** **Orta · Akıllı Denge** (~${med.estimatedMinutes} dk, ~${med.estimatedWeightGrams} g). Yavaş moda göre **%${med.timeSavedPercent} daha hızlı** ama dış duvar kalitesini korur.\n• **Kritik Kararlar:** Destek **${med.keyMetrics.supportType}**, Tabla Yapışma **${med.keyMetrics.brimType}**, Akış kullanımı **%${med.keyMetrics.flowUtilizationPercent}**.\n\nBana *"neden destek açtın?"*, *"hızlı modda akış yeter mi?"*, *"köşelerde iz oluyor"* veya *"API olmadan nasıl çalışıyor?"* gibi sorular sorabilirsiniz.`;
+    return `**${analysis.fileName}** için **${printer.brand} ${printer.model}** (${filament.name}) özetim:\n\n• **Geometri:** ${analysis.dimensions.x} × ${analysis.dimensions.y} × ${analysis.dimensions.z} mm · Detay ${analysis.detailScore}/100 · Stabilite ${analysis.stabilityScore}/100.\n• **Önerilen Mod:** **Orta · Akıllı Denge** (~${med.estimatedMinutes} dk, ~${med.estimatedWeightGrams} g). Yavaş moda göre **%${med.timeSavedPercent} daha hızlı** ama dış duvar kalitesini korur.\n• **Kritik Kararlar:** Destek **${med.keyMetrics.supportType}**, Tabla Yapışma **${med.keyMetrics.brimType}**, Akış kullanımı **%${med.keyMetrics.flowUtilizationPercent}**.\n\nBana *"neden destek açtın?"*, *"hızlı modda akış yeter mi?"*, *"köşelerde iz oluyor"* veya *"nasıl analiz ediyor?"* gibi sorular sorabilirsiniz.`;
   }
 
   return `Aktif yazıcınız **${printer.brand} ${printer.model}** (${filament.name}). Bir `.concat(

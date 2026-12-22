@@ -82,7 +82,7 @@ export const PrinterOnboarding: React.FC<Props> = ({
         <div className="onboarding-eyebrow">
           <Sparkles size={14} aria-hidden="true" />
           <span>
-            {printers.length} Piyasa Yazıcısı · {brandCounts.length} Marka · %100 Yerel Yapay Zeka
+            Arakesit Studios · {printers.length} Yazıcı · {brandCounts.length} Marka
           </span>
         </div>
         <h1 className="onboarding-title">3D Yazıcınızı Seçin</h1>

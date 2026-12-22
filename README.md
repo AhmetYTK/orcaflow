@@ -1,6 +1,6 @@
-# OrcaFlow
+# OrcaFlow — Arakesit Studios
 
-**OrcaFlow**, hem **OrcaSlicer** hem de **Bambu Studio** ile canlı entegre çalışan, **%100 yerel (0 ₺ API maliyetli)** yapay zekalı 3D baskı profil oluşturucu ve 3D geometri analiz uygulamasıdır. Apple Human Interface Guidelines (SF Pro / Inter, buzlu cam, Açık/Koyu tema) tasarım diliyle geliştirilmiştir.
+**OrcaFlow** (**Arakesit Studios**), hem **OrcaSlicer** hem de **Bambu Studio** ile canlı entegre çalışan, cihaz içi yapay zekalı 3D baskı profil oluşturucu ve 3D geometri analiz uygulamasıdır. Apple Graphite, Linear Midnight ve Nord Frost renk temalarıyla geliştirilmiştir.
 
 ---
 
@@ -26,7 +26,7 @@
 
 ---
 
-## API Kullanmadan Yerel Yapay Zeka Mimarisi
+## Yerel Yapay Zeka Mimarisi
 
 ```text
 [.3MF / .STL / .OBJ Dosyası]
@@ -35,7 +35,7 @@
 1. 3D Hesaplamalı Geometri Motoru (45°/55° Sarkma, Köprü, Stabilite, İnce Duvar, Detay)
         │
         ▼
-2. Yerel Sinir Ağı (MLP 12 → 8 → 4, <0.5 ms, 0 ₺ Bulut Maliyeti)
+2. Yerel Sinir Ağı (MLP 12 → 8 → 4, <0.5 ms, Cihaz İçi İşleme)
         │
         ▼
 3. Hacimsel Akış Fiziği (v = MVS / (katman × hat)) + Öğrenilen Yazıcı Kalibrasyonu

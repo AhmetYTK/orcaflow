@@ -86,10 +86,10 @@ export const ZeroApiArchitectureModal: React.FC<Props> = ({
           </div>
           <div>
             <h1 id="zero-api-title" style={{ margin: 0, fontSize: 18, fontWeight: 700, letterSpacing: '-0.02em' }}>
-              API Kullanmadan %100 Yerel Yapay Zeka Mimarisi
+              OrcaFlow Yerel Yapay Zeka Mimarisi
             </h1>
             <div style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
-              0 ₺ Bulut Maliyeti · Sıfır API Anahtarı · Tamamen Bilgisayarınızda Çalışır
+              Arakesit Studios · Cihaz İçi 3D Geometri ve Baskı Zekası
             </div>
           </div>
         </div>
@@ -179,7 +179,7 @@ export const ZeroApiArchitectureModal: React.FC<Props> = ({
             Yerel köprü hem <code>OrcaSlicer.conf</code> hem de <code>BambuStudio.conf</code> (10 haneli Bambu Cloud
             hesap klasörü dahil) dosyalarını canlı izler; seçili dilimleyiciye özel şemayla (<code>crosshatch</code> vs{' '}
             <code>adaptivecubic</code>, temizlenmiş Bambu process anahtarları) doğrudan kullanıcı profillerinize yazar.
-            Bilgisayarınıza ücretsiz <strong>Ollama</strong> kurarsanız yerel LLM sohbeti de otomatik devreye girer.
+            Bilgisayarınızda <strong>Ollama</strong> kuruluysa yerel LLM sohbeti de otomatik devreye girer.
           </p>
         </div>
       </div>

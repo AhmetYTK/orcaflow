@@ -509,7 +509,7 @@ export const App: React.FC = () => {
             </div>
             <div>
               <div className="brand-title">OrcaFlow</div>
-              <span className="brand-sub">Yerel 3D Baskı Yapay Zekası · 0 ₺ API</span>
+              <span className="brand-sub">by Arakesit Studios</span>
             </div>
           </div>
 
@@ -566,7 +566,7 @@ export const App: React.FC = () => {
               onClick={() => setArchModalOpen(true)}
             >
               <Brain size={14} style={{ color: 'var(--apple-purple)' }} aria-hidden="true" />
-              <span>API’sız AI</span>
+              <span>AI Motoru</span>
             </button>
 
             <span
@@ -1049,7 +1049,7 @@ export const App: React.FC = () => {
                           Yerel Sinir Ağı (MLP 12→8→4)
                         </strong>
                         <span style={{ color: 'var(--text-tertiary)', fontVariantNumeric: 'tabular-nums' }}>
-                          {advisorBundle.neural.inferenceMs} ms · 0 ₺
+                          {advisorBundle.neural.inferenceMs} ms · Yerel
                         </span>
                       </div>
                       <div className="neural-bars">
@@ -1221,6 +1221,14 @@ export const App: React.FC = () => {
               ollamaModel={ollamaInfo.models[0]}
             />
           </section>
+
+          <footer className="studio-footer">
+            <span>OrcaFlow</span>
+            <span aria-hidden="true">·</span>
+            <span>
+              <strong>Arakesit Studios</strong>
+            </span>
+          </footer>
         </main>
       )}
 

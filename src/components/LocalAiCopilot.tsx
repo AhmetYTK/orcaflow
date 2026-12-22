@@ -13,7 +13,7 @@ const QUICK_PROMPTS = [
   'Hızlı modda akış yeter mi?',
   'OrcaSlicer vs Bambu Studio farkı?',
   'Köşelerde iz/titreşim oluyor',
-  'API olmadan nasıl çalışıyor?',
+  'Nasıl analiz ediyor?',
 ];
 
 function renderRichText(text: string): React.ReactNode {
@@ -47,8 +47,8 @@ export const LocalAiCopilot: React.FC<Props> = ({ context, ollamaAvailable, olla
     {
       id: 'welcome',
       role: 'assistant',
-      text: `Merhaba! Ben OrcaFlow Yerel Yapay Zeka Asistanıyım. ${context.printer.brand} ${context.printer.model} için seçili modeli ve baskı fiziğini tamamen çevrimdışı analiz ediyorum. İstediğiniz soruyu sorabilirsiniz.`,
-      engineTag: ollamaAvailable ? `Yerel Ollama (${ollamaModel})` : 'Yerel Nöral-Fizik Motoru · 0 ₺',
+      text: `Merhaba! Ben Arakesit Studios OrcaFlow Baskı Asistanıyım. ${context.printer.brand} ${context.printer.model} için seçili modeli ve baskı fiziğini doğrudan cihazınızda analiz ediyorum. İstediğiniz soruyu sorabilirsiniz.`,
+      engineTag: ollamaAvailable ? `Yerel Ollama (${ollamaModel})` : 'Arakesit AI Motoru',
       timestamp: Date.now(),
     },
   ]);
@@ -104,14 +104,14 @@ export const LocalAiCopilot: React.FC<Props> = ({ context, ollamaAvailable, olla
             <div style={{ fontWeight: 650, fontSize: 15 }}>Yerel Baskı Asistanı</div>
             <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
               {ollamaAvailable
-                ? `Ücretsiz Yerel Ollama (${ollamaModel}) + Fizik Motoru`
-                : 'Gömülü Çevrimdışı AI · Sıfır API Maliyeti'}
+                ? `Yerel Ollama (${ollamaModel}) + Arakesit Fizik Motoru`
+                : 'Arakesit Studios · Cihaz İçi Baskı Zekası'}
             </div>
           </div>
         </div>
         <span className="apple-pill purple">
           <Sparkles size={12} aria-hidden="true" />
-          0 ₺ Yerel
+          Cihaz İçi AI
         </span>
       </div>
 

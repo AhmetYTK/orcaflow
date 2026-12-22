@@ -1443,6 +1443,24 @@ dialog.apple-dialog::backdrop {
   to { opacity: 1; transform: translateY(0); }
 }
 
+.studio-footer {
+  margin-top: 36px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-tertiary);
+  letter-spacing: -0.01em;
+}
+
+.studio-footer strong {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
 @media (forced-colors: active) {
   .apple-card,
   .printer-card,
