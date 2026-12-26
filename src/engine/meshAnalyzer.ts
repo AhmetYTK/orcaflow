@@ -5,30 +5,55 @@ import JSZip from 'jszip';
 
 export type ModelCategory = 'figurine' | 'mechanical' | 'architectural' | 'general';
 
+export interface LayerSliceSample {
+  zMm: number;
+  perimeterMm: number;
+  areaMm2: number;
+  islandEstimate: number;
+}
+
+export interface PlateInfo {
+  id: number;
+  name: string;
+  partCount: number;
+}
+
 export interface MeshAnalysis {
   fileName: string;
   fileFormat: 'STL' | 'OBJ' | '3MF' | 'DEMO';
+  partCount: number;
+  plates: PlateInfo[];
+  activePlateId: number;
   triangleCount: number;
   dimensions: { x: number; y: number; z: number }; // mm (Z is height in 3D printing)
   volumeCm3: number;
   surfaceAreaCm2: number;
+  horizontalSkinAreaMm2: number; // upward + downward flat skin area (for accurate top/bottom shell weight!)
   bedContactAreaMm2: number;
+  bedPerimeterMm: number;
   bedContactRatio: number; // 0..1
   overhangPercent45: number; // % of non-bed surface area > 45 deg overhang
   overhangPercent55: number; // % of non-bed surface area > 55 deg overhang
+  supportShadowVolumeCm3: number; // real geometric column volume under >45 deg overhangs
   bridgeAreaMm2: number;
   hasBridges: boolean;
   thinWallRisk: number; // 0..100
-  stabilityScore: number; // 0..100 (100 = rock solid, lower = prone to tipping)
-  centerOfMassZRatio: number; // 0..1 (higher = top heavy)
+  stabilityScore: number; // 0..100
+  centerOfMassZRatio: number; // 0..1
   aspectRatio: number; // height / min(width, depth)
   detailScore: number; // 0..100
+  avgSegmentLengthMm: number; // for trapezoidal acceleration speed physics!
+  layerSamples: LayerSliceSample[]; // real Z cross-section samples for accurate time & gramaj!
   modelCategory: ModelCategory;
   fitsOnBed: boolean;
   analysisTimeMs: number;
   geometry: THREE.BufferGeometry;
+  rawBuffer?: ArrayBuffer; // kept for instant multi-plate switching on .3MF!
 }
 
+/**
+ * Merges multiple non-indexed BufferGeometries preserving their exact transformed world positions.
+ */
 function mergeBufferGeometriesSimple(geoms: THREE.BufferGeometry[]): THREE.BufferGeometry {
   let totalVerts = 0;
   for (const g of geoms) totalVerts += g.attributes.position.count;
@@ -45,18 +70,204 @@ function mergeBufferGeometriesSimple(geoms: THREE.BufferGeometry[]): THREE.Buffe
 }
 
 /**
+ * Parses a 3MF 12-float row-major 4x3 affine transform attribute into a Three.js Matrix4.
+ * 3MF spec: x' = x*m00 + y*m10 + z*m20 + m30 (row-vector convention -> transposed for Three.js column-vector Matrix4.set)
+ */
+function parse3MFTransform(attr: string | null): THREE.Matrix4 {
+  const mat = new THREE.Matrix4();
+  if (!attr) return mat;
+  const nums = attr.trim().split(/\s+/).map(Number);
+  if (nums.length !== 12 || nums.some((n) => !Number.isFinite(n))) return mat;
+  const [m00, m01, m02, m10, m11, m12, m20, m21, m22, m30, m31, m32] = nums;
+  mat.set(
+    m00, m10, m20, m30,
+    m01, m11, m21, m31,
+    m02, m12, m22, m32,
+    0,   0,   0,   1
+  );
+  return mat;
+}
+
+function getUnitScaleMm(unitAttr: string | null): number {
+  switch ((unitAttr || 'millimeter').toLowerCase()) {
+    case 'micron':
+      return 0.001;
+    case 'millimeter':
+      return 1;
+    case 'centimeter':
+      return 10;
+    case 'meter':
+      return 1000;
+    case 'inch':
+      return 25.4;
+    case 'foot':
+      return 304.8;
+    default:
+      return 1;
+  }
+}
+
+/**
+ * Applies a Matrix4 transform to a triangle positions Float32Array, returning a new Float32Array.
+ * If the matrix has negative determinant (mirrored part), swaps v2 & v3 to keep outward triangle winding!
+ */
+function transformTriangles(srcPositions: Float32Array, matrix: THREE.Matrix4): Float32Array {
+  const out = new Float32Array(srcPositions.length);
+  const flipWinding = matrix.determinant() < 0;
+  const e = matrix.elements; // column-major
+  const m00 = e[0], m10 = e[1], m20 = e[2];
+  const m01 = e[4], m11 = e[5], m21 = e[6];
+  const m02 = e[8], m12 = e[9], m22 = e[10];
+  const tx = e[12], ty = e[13], tz = e[14];
+
+  for (let i = 0; i < srcPositions.length; i += 9) {
+    // v1
+    const x1 = srcPositions[i], y1 = srcPositions[i + 1], z1 = srcPositions[i + 2];
+    const x2 = srcPositions[i + 3], y2 = srcPositions[i + 4], z2 = srcPositions[i + 5];
+    const x3 = srcPositions[i + 6], y3 = srcPositions[i + 7], z3 = srcPositions[i + 8];
+
+    out[i]     = m00 * x1 + m01 * y1 + m02 * z1 + tx;
+    out[i + 1] = m10 * x1 + m11 * y1 + m12 * z1 + ty;
+    out[i + 2] = m20 * x1 + m21 * y1 + m22 * z1 + tz;
+
+    const p2Idx = flipWinding ? i + 6 : i + 3;
+    const p3Idx = flipWinding ? i + 3 : i + 6;
+
+    out[p2Idx]     = m00 * x2 + m01 * y2 + m02 * z2 + tx;
+    out[p2Idx + 1] = m10 * x2 + m11 * y2 + m12 * z2 + ty;
+    out[p2Idx + 2] = m20 * x2 + m21 * y2 + m22 * z2 + tz;
+
+    out[p3Idx]     = m00 * x3 + m01 * y3 + m02 * z3 + tx;
+    out[p3Idx + 1] = m10 * x3 + m11 * y3 + m12 * z3 + ty;
+    out[p3Idx + 2] = m20 * x3 + m21 * y3 + m22 * z3 + tz;
+  }
+  return out;
+}
+
+/**
+ * Fast Z-Slice Cross-Section Integrator with exact topological CCW segment orientation.
+ * Guarantees algebraic Green's theorem cancellation regardless of part offset from (0,0).
+ */
+function sampleLayerCrossSections(
+  posArray: Float32Array,
+  triCount: number,
+  heightMm: number,
+  partCount: number
+): LayerSliceSample[] {
+  const numSamples = Math.min(64, Math.max(16, Math.round(heightMm / 1.5)));
+  const samples: LayerSliceSample[] = [];
+  if (heightMm <= 0.05 || triCount === 0) return samples;
+
+  const zValues = new Float32Array(numSamples);
+  const perimeters = new Float64Array(numSamples);
+  const areas = new Float64Array(numSamples);
+  const segCounts = new Uint32Array(numSamples);
+
+  for (let s = 0; s < numSamples; s++) {
+    zValues[s] = ((s + 0.5) / numSamples) * heightMm;
+  }
+
+  const dz = heightMm / numSamples;
+
+  for (let i = 0; i < triCount; i++) {
+    const base = i * 9;
+    const ax = posArray[base], ay = posArray[base + 1], az = posArray[base + 2];
+    const bx = posArray[base + 3], by = posArray[base + 4], bz = posArray[base + 5];
+    const cx = posArray[base + 6], cy = posArray[base + 7], cz = posArray[base + 8];
+
+    const minZ = Math.min(az, bz, cz);
+    const maxZ = Math.max(az, bz, cz);
+    if (maxZ - minZ < 1e-5) continue;
+
+    let sStart = Math.floor(minZ / dz);
+    let sEnd = Math.floor(maxZ / dz);
+    if (sStart < 0) sStart = 0;
+    if (sEnd >= numSamples) sEnd = numSamples - 1;
+
+    for (let s = sStart; s <= sEnd; s++) {
+      const z = zValues[s];
+      if (z <= minZ || z >= maxZ) continue;
+
+      const aAbove = az > z;
+      const bAbove = bz > z;
+      const cAbove = cz > z;
+      const aboveCount = (aAbove ? 1 : 0) + (bAbove ? 1 : 0) + (cAbove ? 1 : 0);
+      if (aboveCount === 0 || aboveCount === 3) continue;
+
+      // Identify the lone vertex (keeping cyclic CCW order: lone -> v1 -> v2)
+      let lx: number, ly: number, lz: number;
+      let v1x: number, v1y: number, v1z: number;
+      let v2x: number, v2y: number, v2z: number;
+      const loneIsAbove = aboveCount === 1;
+
+      if ((loneIsAbove && aAbove) || (!loneIsAbove && !aAbove)) {
+        lx = ax; ly = ay; lz = az;
+        v1x = bx; v1y = by; v1z = bz;
+        v2x = cx; v2y = cy; v2z = cz;
+      } else if ((loneIsAbove && bAbove) || (!loneIsAbove && !bAbove)) {
+        lx = bx; ly = by; lz = bz;
+        v1x = cx; v1y = cy; v1z = cz;
+        v2x = ax; v2y = ay; v2z = az;
+      } else {
+        lx = cx; ly = cy; lz = cz;
+        v1x = ax; v1y = ay; v1z = az;
+        v2x = bx; v2y = by; v2z = bz;
+      }
+
+      const t1 = (z - lz) / (v1z - lz);
+      const t2 = (z - lz) / (v2z - lz);
+      const p1x = lx + t1 * (v1x - lx);
+      const p1y = ly + t1 * (v1y - ly);
+      const p2x = lx + t2 * (v2x - lx);
+      const p2y = ly + t2 * (v2y - ly);
+
+      const segLen = Math.hypot(p2x - p1x, p2y - p1y);
+      if (segLen < 1e-6) continue;
+
+      perimeters[s] += segLen;
+      segCounts[s] += 1;
+
+      // Strictly oriented Green's theorem contribution:
+      // loneIsAbove => p1 -> p2 is CCW around interior; !loneIsAbove => p2 -> p1 is CCW
+      const cross2d = p1x * p2y - p2x * p1y;
+      areas[s] += loneIsAbove ? cross2d * 0.5 : -cross2d * 0.5;
+    }
+  }
+
+  for (let s = 0; s < numSamples; s++) {
+    const p = perimeters[s];
+    const a = Math.abs(areas[s]);
+    const islandEst =
+      p > 0 ? Math.max(1, Math.min(partCount * 2, Math.round(partCount * 0.9 + (segCounts[s] > 450 ? 1 : 0)))) : 0;
+    samples.push({
+      zMm: Number(zValues[s].toFixed(2)),
+      perimeterMm: Number(p.toFixed(1)),
+      areaMm2: Number(a.toFixed(1)),
+      islandEstimate: islandEst,
+    });
+  }
+
+  return samples;
+}
+
+/**
  * Analyzes a Three.js BufferGeometry in 3D printing coordinate space (Z-up).
- * Computes volume, area, overhangs, bridges, center-of-mass stability, thin-wall risk, and detail density.
+ * Preserves multi-part relative positions while centering the assembly on X=0, Y=0 and bottom at Z=0.
  */
 export function analyzeGeometry(
   rawGeometry: THREE.BufferGeometry,
   fileName: string,
   buildVolume: { x: number; y: number; z: number },
-  fileFormat: MeshAnalysis['fileFormat'] = 'STL'
+  fileFormat: MeshAnalysis['fileFormat'] = 'STL',
+  extra?: {
+    partCount?: number;
+    plates?: PlateInfo[];
+    activePlateId?: number;
+    rawBuffer?: ArrayBuffer;
+  }
 ): MeshAnalysis {
   const t0 = performance.now();
   const geom = rawGeometry.index ? rawGeometry.toNonIndexed() : rawGeometry.clone();
-  geom.computeVertexNormals();
   geom.computeBoundingBox();
 
   const bbox = geom.boundingBox!;
@@ -65,11 +276,13 @@ export function analyzeGeometry(
   bbox.getSize(size);
   bbox.getCenter(center);
 
-  // Center on X=0, Y=0 and seat flat on build plate Z=0
+  // Center entire assembly cleanly on build plate X=0, Y=0 and seat lowest point at Z=0
   geom.translate(-center.x, -center.y, -bbox.min.z);
   geom.computeBoundingBox();
+  geom.computeVertexNormals();
 
   const pos = geom.attributes.position;
+  const posArr = pos.array as Float32Array;
   const triCount = Math.floor(pos.count / 3);
 
   const vA = new THREE.Vector3();
@@ -85,11 +298,14 @@ export function analyzeGeometry(
   let totalAreaMm2 = 0;
   let nonBedAreaMm2 = 0;
   let bedContactAreaMm2 = 0;
+  let horizontalSkinAreaMm2 = 0;
   let overhang45AreaMm2 = 0;
   let overhang55AreaMm2 = 0;
+  let supportShadowVolumeMm3 = 0;
   let bridgeAreaMm2 = 0;
   let smallEdgeCount = 0;
   let veryThinFeatureCount = 0;
+  let totalEdgeSum = 0;
 
   const sin45 = Math.sin((45 * Math.PI) / 180);
   const sin55 = Math.sin((55 * Math.PI) / 180);
@@ -109,10 +325,10 @@ export function analyzeGeometry(
     signedVolumeMm3 += tetVol;
     weightedZSum += tetVol * ((vA.z + vB.z + vC.z) / 4.0);
 
-    // Triangle area & normal
-    cb.subVectors(vC, vB);
-    ab.subVectors(vA, vB);
-    cross.crossVectors(cb, ab);
+    // Area & outward face normal: (B - A) x (C - A)
+    ab.subVectors(vB, vA);
+    cb.subVectors(vC, vA);
+    cross.crossVectors(ab, cb);
     const doubleArea = cross.length();
     const area = doubleArea * 0.5;
     if (area <= 1e-8) continue;
@@ -124,35 +340,42 @@ export function analyzeGeometry(
     const e2 = vB.distanceTo(vC);
     const e3 = vC.distanceTo(vA);
     const avgEdge = (e1 + e2 + e3) / 3;
+    totalEdgeSum += avgEdge;
     if (avgEdge < 1.25) smallEdgeCount++;
     if (Math.min(e1, e2, e3) < 0.75) veryThinFeatureCount++;
 
     const avgZ = (vA.z + vB.z + vC.z) / 3;
-    const isOnBed = vA.z < 0.35 && vB.z < 0.35 && vC.z < 0.35 && normal.z < -0.82;
+    const isOnBed = vA.z < 0.45 && vB.z < 0.45 && vC.z < 0.45 && normal.z < -0.78;
 
-    // Default Apple Space Silver color for overhang heatmap
-    let r = 0.76, g = 0.79, b = 0.85;
+    // Default clean satin titanium color for overhang map
+    let r = 0.78, g = 0.80, b = 0.84;
 
     if (isOnBed) {
       bedContactAreaMm2 += area;
-      r = 0.2; g = 0.78; b = 0.35; // Apple Green base contact indicator
+      horizontalSkinAreaMm2 += area;
+      r = 0.24; g = 0.65; b = 0.49; // Muted sage-emerald base contact
     } else {
       nonBedAreaMm2 += area;
-      if (normal.z < -sin82 && avgZ > 1.2) {
+      // Horizontal upward or downward caps need top/bottom solid shells
+      if (Math.abs(normal.z) > 0.65) {
+        horizontalSkinAreaMm2 += area * Math.abs(normal.z);
+      }
+
+      if (normal.z < -sin82 && avgZ > 1.0) {
         bridgeAreaMm2 += area;
         overhang55AreaMm2 += area;
         overhang45AreaMm2 += area;
-        // Bridge / extreme ceiling: Apple Purple-Red
-        r = 0.98; g = 0.22; b = 0.35;
+        supportShadowVolumeMm3 += area * Math.abs(normal.z) * avgZ;
+        r = 0.88; g = 0.34; b = 0.36; // Soft crimson bridge
       } else if (normal.z < -sin55) {
         overhang55AreaMm2 += area;
         overhang45AreaMm2 += area;
-        // Severe overhang: Apple Red
-        r = 1.0; g = 0.27; b = 0.23;
+        supportShadowVolumeMm3 += area * Math.abs(normal.z) * avgZ;
+        r = 0.88; g = 0.40; b = 0.40; // Restrained coral red
       } else if (normal.z < -sin45) {
         overhang45AreaMm2 += area;
-        // Moderate overhang: Apple Orange
-        r = 1.0; g = 0.62; b = 0.04;
+        supportShadowVolumeMm3 += area * Math.abs(normal.z) * avgZ * 0.45;
+        r = 0.85; g = 0.58; b = 0.25; // Warm amber 45+
       }
     }
 
@@ -165,11 +388,41 @@ export function analyzeGeometry(
 
   geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
-  const absVolMm3 = Math.max(100, Math.abs(signedVolumeMm3));
-  const volumeCm3 = absVolMm3 / 1000;
+  const partCount = extra?.partCount || 1;
+  const rawLayerSamples = sampleLayerCrossSections(posArr, triCount, size.z, partCount);
+
+  // Cross-check volume: trust exact 3D manifold signed volume when available,
+  // and normalize Z-slice areas so their integral matches exact mesh volume!
+  let sliceIntegralVolMm3 = 0;
+  if (rawLayerSamples.length > 0) {
+    const slabH = size.z / rawLayerSamples.length;
+    for (const s of rawLayerSamples) sliceIntegralVolMm3 += s.areaMm2 * slabH;
+  }
+
+  const rawSignedAbs = Math.abs(signedVolumeMm3);
+  const finalVolumeMm3 =
+    rawSignedAbs > 50
+      ? rawSignedAbs
+      : Math.max(sliceIntegralVolMm3, 100);
+
+  // Normalize slice area profile to exact 3D volume so non-manifold noise never inflates gramaj!
+  const areaNormScale =
+    sliceIntegralVolMm3 > 10
+      ? Math.min(1.8, Math.max(0.15, finalVolumeMm3 / sliceIntegralVolMm3))
+      : 1;
+  const layerSamples: LayerSliceSample[] = rawLayerSamples.map((s) => ({
+    ...s,
+    areaMm2: Number((s.areaMm2 * areaNormScale).toFixed(1)),
+  }));
+
+  const volumeCm3 = finalVolumeMm3 / 1000;
   const surfaceAreaCm2 = totalAreaMm2 / 100;
   const footprintArea = Math.max(1, size.x * size.y);
   const bedContactRatio = Math.min(1, bedContactAreaMm2 / footprintArea);
+  const bedPerimeterMm =
+    layerSamples.length > 0 && layerSamples[0].perimeterMm > 0
+      ? layerSamples[0].perimeterMm
+      : 2 * Math.sqrt(Math.PI * Math.max(1, bedContactAreaMm2));
 
   const overhangPercent45 = nonBedAreaMm2 > 0 ? (overhang45AreaMm2 / nonBedAreaMm2) * 100 : 0;
   const overhangPercent55 = nonBedAreaMm2 > 0 ? (overhang55AreaMm2 / nonBedAreaMm2) * 100 : 0;
@@ -178,11 +431,9 @@ export function analyzeGeometry(
   const minBase = Math.max(1, Math.min(size.x, size.y));
   const aspectRatio = size.z / minBase;
 
-  // Center of Mass Z ratio (0.5 = uniform, >0.58 = top-heavy!)
-  const comZ = Math.abs(signedVolumeMm3) > 1 ? Math.abs(weightedZSum / signedVolumeMm3) : size.z * 0.5;
+  const comZ = rawSignedAbs > 1 ? Math.abs(weightedZSum / signedVolumeMm3) : size.z * 0.5;
   const centerOfMassZRatio = Math.min(0.95, Math.max(0.1, comZ / Math.max(1, size.z)));
 
-  // Stability score (0-100)
   const rawStability =
     100 -
     Math.max(0, (aspectRatio - 1.1) * 18) -
@@ -190,15 +441,19 @@ export function analyzeGeometry(
     Math.max(0, (centerOfMassZRatio - 0.52) * 65);
   const stabilityScore = Math.round(Math.min(100, Math.max(12, rawStability)));
 
-  // Thin-wall risk (surface-to-volume ratio + micro-edge density)
-  const svRatio = totalAreaMm2 / Math.max(1, absVolMm3); // high means thin shell/walls
+  const svRatio = totalAreaMm2 / Math.max(1, finalVolumeMm3);
   const microRatio = triCount > 0 ? veryThinFeatureCount / triCount : 0;
   const thinWallRisk = Math.round(Math.min(100, Math.max(5, svRatio * 38 + microRatio * 45)));
 
-  // Detail score
   const triDensity = triCount / Math.max(1, surfaceAreaCm2);
   const smallEdgeRatio = triCount > 0 ? smallEdgeCount / triCount : 0;
   const detailScore = Math.round(Math.min(100, Math.max(10, triDensity * 0.42 + smallEdgeRatio * 68)));
+
+  // Klipper/Bambu Input Shaper maintains momentum across smooth curved chords;
+  // effective continuous run length before a sharp deceleration corner is 14..38 mm (not raw 0.4mm mesh edge!).
+  const avgSegmentLengthMm = Number(
+    Math.min(38, Math.max(14, 15 + (100 - detailScore) * 0.22)).toFixed(1)
+  );
 
   let modelCategory: ModelCategory = 'general';
   if (detailScore >= 60 || (overhangPercent45 > 12 && triCount > 12000)) {
@@ -210,13 +465,18 @@ export function analyzeGeometry(
   }
 
   const fitsOnBed =
-    size.x <= buildVolume.x && size.y <= buildVolume.y && size.z <= buildVolume.z;
+    size.x <= buildVolume.x + 0.5 &&
+    size.y <= buildVolume.y + 0.5 &&
+    size.z <= buildVolume.z + 0.5;
 
   const analysisTimeMs = Number((performance.now() - t0).toFixed(1));
 
   return {
     fileName,
     fileFormat,
+    partCount,
+    plates: extra?.plates || [{ id: 1, name: 'Tabla 1', partCount }],
+    activePlateId: extra?.activePlateId || 1,
     triangleCount: triCount,
     dimensions: {
       x: Number(size.x.toFixed(1)),
@@ -225,10 +485,13 @@ export function analyzeGeometry(
     },
     volumeCm3: Number(volumeCm3.toFixed(2)),
     surfaceAreaCm2: Number(surfaceAreaCm2.toFixed(1)),
+    horizontalSkinAreaMm2: Number(horizontalSkinAreaMm2.toFixed(1)),
     bedContactAreaMm2: Number(bedContactAreaMm2.toFixed(1)),
+    bedPerimeterMm: Number(bedPerimeterMm.toFixed(1)),
     bedContactRatio: Number(bedContactRatio.toFixed(2)),
     overhangPercent45: Number(overhangPercent45.toFixed(1)),
     overhangPercent55: Number(overhangPercent55.toFixed(1)),
+    supportShadowVolumeCm3: Number((supportShadowVolumeMm3 / 1000).toFixed(2)),
     bridgeAreaMm2: Number(bridgeAreaMm2.toFixed(1)),
     hasBridges,
     thinWallRisk,
@@ -236,91 +499,346 @@ export function analyzeGeometry(
     centerOfMassZRatio: Number(centerOfMassZRatio.toFixed(2)),
     aspectRatio: Number(aspectRatio.toFixed(2)),
     detailScore,
+    avgSegmentLengthMm,
+    layerSamples,
     modelCategory,
     fitsOnBed,
     analysisTimeMs,
     geometry: geom,
+    rawBuffer: extra?.rawBuffer,
   };
 }
 
-/**
- * Parses a standard or OrcaSlicer/Bambu Studio .3MF archive (ZIP containing XML .model files)
- * completely offline in the browser!
- */
-export async function parse3MFBuffer(
-  buffer: ArrayBuffer,
-  fileName: string,
-  buildVolume: { x: number; y: number; z: number }
-): Promise<MeshAnalysis> {
-  const zip = await JSZip.loadAsync(buffer);
-  const modelFiles = Object.keys(zip.files).filter(
-    (name) => name.toLowerCase().endsWith('.model') && !zip.files[name].dir
-  );
+// ============================================================================
+// Full Spec-Compliant 3MF Production Extension Parser (OrcaSlicer & Bambu Studio)
+// Resolves <build><item transform>, nested <components><component p:path transform>,
+// multi-plate Metadata/model_settings.config, and excludes non-printable/modifier parts!
+// ============================================================================
+interface Parsed3MFObject {
+  id: string;
+  meshPositions?: Float32Array;
+  components: { path: string; objectId: string; matrix: THREE.Matrix4 }[];
+}
 
-  if (modelFiles.length === 0) {
-    throw new Error('Bu .3MF arşivinin içinde 3D mesh (.model) bulunamadı.');
+function normalizeZipPath(p: string): string {
+  return p.replace(/^\/+/, '').replace(/\\/g, '/');
+}
+
+function getAttrLocal(el: Element, localName: string): string | null {
+  const direct = el.getAttribute(localName);
+  if (direct !== null) return direct;
+  // Handle namespaced attributes like p:path
+  for (let i = 0; i < el.attributes.length; i++) {
+    const a = el.attributes[i];
+    if (a.localName === localName || a.name.endsWith(':' + localName)) {
+      return a.value;
+    }
   }
+  return null;
+}
 
-  const parser = new DOMParser();
-  const geometries: THREE.BufferGeometry[] = [];
+function parseModelXmlObjects(
+  xmlText: string,
+  currentPath: string,
+  parser: DOMParser
+): { unitScale: number; objects: Map<string, Parsed3MFObject>; doc: Document } {
+  const doc = parser.parseFromString(xmlText, 'application/xml');
+  const modelEl = doc.getElementsByTagName('model')[0];
+  const unitScale = getUnitScaleMm(modelEl ? modelEl.getAttribute('unit') : 'millimeter');
+  const objects = new Map<string, Parsed3MFObject>();
 
-  for (const modelPath of modelFiles) {
-    const xmlText = await zip.files[modelPath].async('string');
-    const doc = parser.parseFromString(xmlText, 'application/xml');
-    const meshes = Array.from(doc.getElementsByTagName('mesh'));
+  const objectEls = Array.from(doc.getElementsByTagName('object'));
+  for (const objEl of objectEls) {
+    const id = objEl.getAttribute('id');
+    if (!id) continue;
 
-    for (const meshEl of meshes) {
+    // Skip explicit support/other non-model types if marked
+    const objType = (objEl.getAttribute('type') || 'model').toLowerCase();
+    if (objType === 'support' || objType === 'other') continue;
+
+    let meshPositions: Float32Array | undefined;
+    const meshEl = objEl.getElementsByTagName('mesh')[0];
+    if (meshEl) {
       const vertexEls = Array.from(meshEl.getElementsByTagName('vertex'));
       const triEls = Array.from(meshEl.getElementsByTagName('triangle'));
-      if (vertexEls.length === 0 || triEls.length === 0) continue;
-
-      const verts = new Float32Array(vertexEls.length * 3);
-      for (let i = 0; i < vertexEls.length; i++) {
-        verts[i * 3] = parseFloat(vertexEls[i].getAttribute('x') || '0');
-        verts[i * 3 + 1] = parseFloat(vertexEls[i].getAttribute('y') || '0');
-        verts[i * 3 + 2] = parseFloat(vertexEls[i].getAttribute('z') || '0');
+      if (vertexEls.length > 0 && triEls.length > 0) {
+        const verts = new Float32Array(vertexEls.length * 3);
+        for (let i = 0; i < vertexEls.length; i++) {
+          verts[i * 3] = parseFloat(vertexEls[i].getAttribute('x') || '0') * unitScale;
+          verts[i * 3 + 1] = parseFloat(vertexEls[i].getAttribute('y') || '0') * unitScale;
+          verts[i * 3 + 2] = parseFloat(vertexEls[i].getAttribute('z') || '0') * unitScale;
+        }
+        const positions = new Float32Array(triEls.length * 9);
+        let p = 0;
+        for (let i = 0; i < triEls.length; i++) {
+          const v1 = parseInt(triEls[i].getAttribute('v1') || '0', 10) * 3;
+          const v2 = parseInt(triEls[i].getAttribute('v2') || '0', 10) * 3;
+          const v3 = parseInt(triEls[i].getAttribute('v3') || '0', 10) * 3;
+          if (v1 + 2 >= verts.length || v2 + 2 >= verts.length || v3 + 2 >= verts.length) continue;
+          positions[p++] = verts[v1];
+          positions[p++] = verts[v1 + 1];
+          positions[p++] = verts[v1 + 2];
+          positions[p++] = verts[v2];
+          positions[p++] = verts[v2 + 1];
+          positions[p++] = verts[v2 + 2];
+          positions[p++] = verts[v3];
+          positions[p++] = verts[v3 + 1];
+          positions[p++] = verts[v3 + 2];
+        }
+        meshPositions = p === positions.length ? positions : positions.slice(0, p);
       }
+    }
 
-      const positions = new Float32Array(triEls.length * 9);
-      let p = 0;
-      for (let i = 0; i < triEls.length; i++) {
-        const v1 = parseInt(triEls[i].getAttribute('v1') || '0', 10) * 3;
-        const v2 = parseInt(triEls[i].getAttribute('v2') || '0', 10) * 3;
-        const v3 = parseInt(triEls[i].getAttribute('v3') || '0', 10) * 3;
-        positions[p++] = verts[v1];
-        positions[p++] = verts[v1 + 1];
-        positions[p++] = verts[v1 + 2];
-        positions[p++] = verts[v2];
-        positions[p++] = verts[v2 + 1];
-        positions[p++] = verts[v2 + 2];
-        positions[p++] = verts[v3];
-        positions[p++] = verts[v3 + 1];
-        positions[p++] = verts[v3 + 2];
+    const components: Parsed3MFObject['components'] = [];
+    const seenCompKeys = new Set<string>();
+    const compEls = Array.from(objEl.getElementsByTagName('component'));
+    for (const cEl of compEls) {
+      const compObjId = cEl.getAttribute('objectid');
+      if (!compObjId) continue;
+      const pPath = getAttrLocal(cEl, 'path');
+      const targetPath = pPath ? normalizeZipPath(pPath) : currentPath;
+      const transformRaw = (cEl.getAttribute('transform') || '').trim();
+      const dedupKey = `${targetPath.toLowerCase()}|${compObjId}|${transformRaw}`;
+      if (seenCompKeys.has(dedupKey)) continue;
+      seenCompKeys.add(dedupKey);
+      const matrix = parse3MFTransform(transformRaw || null);
+      components.push({ path: targetPath, objectId: compObjId, matrix });
+    }
+
+    objects.set(id, { id, meshPositions, components });
+  }
+
+  return { unitScale, objects, doc };
+}
+
+interface ModelSettingsInfo {
+  nonPrintableParts: Set<string>; // `${objectId}:${partId}` for modifier/negative/support_blocker parts
+  plates: { id: number; name: string; objectIds: Set<string> }[];
+}
+
+function parseModelSettingsXml(xmlText: string, parser: DOMParser): ModelSettingsInfo {
+  const doc = parser.parseFromString(xmlText, 'application/xml');
+  const nonPrintableParts = new Set<string>();
+  const plates: { id: number; name: string; objectIds: Set<string> }[] = [];
+
+  const objEls = Array.from(doc.getElementsByTagName('object'));
+  for (const objEl of objEls) {
+    const objId = objEl.getAttribute('id') || '';
+    const partEls = Array.from(objEl.getElementsByTagName('part'));
+    for (const pEl of partEls) {
+      const partId = pEl.getAttribute('id') || '';
+      const subtype = (pEl.getAttribute('subtype') || 'normal_part').toLowerCase();
+      if (subtype !== 'normal_part') {
+        nonPrintableParts.add(`${objId}:${partId}`);
       }
-
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      geometries.push(g);
     }
   }
 
-  if (geometries.length === 0) {
-    throw new Error('3MF dosyasındaki 3D nesneler okunamadı.');
+  const plateEls = Array.from(doc.getElementsByTagName('plate'));
+  for (const plateEl of plateEls) {
+    let platerId = plates.length + 1;
+    let platerName = '';
+    const metaEls = Array.from(plateEl.children).filter((c) => c.tagName === 'metadata');
+    for (const m of metaEls) {
+      const k = m.getAttribute('key');
+      const v = m.getAttribute('value') || '';
+      if (k === 'plater_id' && v) platerId = parseInt(v, 10) || platerId;
+      if (k === 'plater_name' && v) platerName = v.trim();
+    }
+    const objectIds = new Set<string>();
+    const instEls = Array.from(plateEl.getElementsByTagName('model_instance'));
+    for (const inst of instEls) {
+      const instMetas = Array.from(inst.getElementsByTagName('metadata'));
+      for (const m of instMetas) {
+        if (m.getAttribute('key') === 'object_id') {
+          const oid = m.getAttribute('value');
+          if (oid) objectIds.add(oid);
+        }
+      }
+    }
+    if (objectIds.size > 0) {
+      plates.push({
+        id: platerId,
+        name: platerName || `Tabla ${platerId}`,
+        objectIds,
+      });
+    }
   }
 
-  const merged = geometries.length === 1 ? geometries[0] : mergeBufferGeometriesSimple(geometries);
-  return analyzeGeometry(merged, fileName, buildVolume, '3MF');
+  return { nonPrintableParts, plates };
+}
+
+export async function parse3MFBuffer(
+  buffer: ArrayBuffer,
+  fileName: string,
+  buildVolume: { x: number; y: number; z: number },
+  requestedPlateId?: number
+): Promise<MeshAnalysis> {
+  const zip = await JSZip.loadAsync(buffer);
+  const parser = new DOMParser();
+
+  // Case-insensitive zip lookup helper
+  const zipLookup = new Map<string, JSZip.JSZipObject>();
+  for (const key of Object.keys(zip.files)) {
+    if (!zip.files[key].dir) {
+      zipLookup.set(normalizeZipPath(key).toLowerCase(), zip.files[key]);
+    }
+  }
+
+  const rootEntry =
+    zipLookup.get('3d/3dmodel.model') ||
+    Array.from(zipLookup.entries()).find(([k]) => k.endsWith('.model'))?.[1];
+
+  if (!rootEntry) {
+    throw new Error('Bu .3MF arşivinin içinde geçerli 3D/3dmodel.model dosyası bulunamadı.');
+  }
+
+  // Parse Metadata/model_settings.config if present (for multi-plate & modifier/negative part filtering!)
+  let settingsInfo: ModelSettingsInfo = { nonPrintableParts: new Set(), plates: [] };
+  const settingsEntry = zipLookup.get('metadata/model_settings.config');
+  if (settingsEntry) {
+    try {
+      const settingsXml = await settingsEntry.async('string');
+      settingsInfo = parseModelSettingsXml(settingsXml, parser);
+    } catch {
+      // ignore malformed optional metadata
+    }
+  }
+
+  // Cache parsed .model files lazily so shared meshes are only parsed once!
+  const fileCache = new Map<string, Map<string, Parsed3MFObject>>();
+  const loadModelFile = async (relPath: string): Promise<Map<string, Parsed3MFObject>> => {
+    const norm = normalizeZipPath(relPath).toLowerCase();
+    if (fileCache.has(norm)) return fileCache.get(norm)!;
+    const entry = zipLookup.get(norm);
+    if (!entry) {
+      const empty = new Map<string, Parsed3MFObject>();
+      fileCache.set(norm, empty);
+      return empty;
+    }
+    const xml = await entry.async('string');
+    const parsed = parseModelXmlObjects(xml, norm, parser);
+    fileCache.set(norm, parsed.objects);
+    return parsed.objects;
+  };
+
+  const rootPath = normalizeZipPath(rootEntry.name).toLowerCase();
+  const rootXml = await rootEntry.async('string');
+  const rootParsed = parseModelXmlObjects(rootXml, rootPath, parser);
+  fileCache.set(rootPath, rootParsed.objects);
+
+  // Extract <build><item .../> elements
+  const buildEl = rootParsed.doc.getElementsByTagName('build')[0];
+  const allItems = buildEl ? Array.from(buildEl.getElementsByTagName('item')) : [];
+
+  // Filter out explicitly non-printable items (printable="0")
+  const printableItems = allItems.filter((item) => item.getAttribute('printable') !== '0');
+
+  // Determine plate selection when multi-plate project exists
+  const validPlates = settingsInfo.plates.filter((pl) =>
+    printableItems.some((item) => pl.objectIds.has(item.getAttribute('objectid') || ''))
+  );
+
+  let activePlateId = requestedPlateId || (validPlates.length > 0 ? validPlates[0].id : 1);
+  let selectedPlate = validPlates.find((pl) => pl.id === activePlateId) || validPlates[0] || null;
+  if (selectedPlate) activePlateId = selectedPlate.id;
+
+  const itemsToBuild =
+    selectedPlate && validPlates.length > 1
+      ? printableItems.filter((item) => selectedPlate!.objectIds.has(item.getAttribute('objectid') || ''))
+      : printableItems;
+
+  const collectedGeoms: THREE.BufferGeometry[] = [];
+  let partCount = 0;
+
+  // Recursive resolver applying parentMatrix * componentMatrix cleanly!
+  const collectObjectGeometry = async (
+    filePath: string,
+    objectId: string,
+    parentMatrix: THREE.Matrix4,
+    rootItemObjectId: string,
+    depth = 0
+  ) => {
+    if (depth > 8) return;
+    const objects = await loadModelFile(filePath);
+    const obj = objects.get(objectId);
+    if (!obj) return;
+
+    if (obj.meshPositions && obj.meshPositions.length >= 9) {
+      // Exclude modifier/negative/support blocker sub-parts if marked in model_settings.config
+      if (settingsInfo.nonPrintableParts.has(`${rootItemObjectId}:${objectId}`)) {
+        return;
+      }
+      const transformed = transformTriangles(obj.meshPositions, parentMatrix);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(transformed, 3));
+      collectedGeoms.push(g);
+    }
+
+    for (const comp of obj.components) {
+      if (settingsInfo.nonPrintableParts.has(`${rootItemObjectId}:${comp.objectId}`)) {
+        continue;
+      }
+      const combined = new THREE.Matrix4().multiplyMatrices(parentMatrix, comp.matrix);
+      await collectObjectGeometry(comp.path, comp.objectId, combined, rootItemObjectId, depth + 1);
+    }
+  };
+
+  if (itemsToBuild.length > 0) {
+    for (const item of itemsToBuild) {
+      const objId = item.getAttribute('objectid');
+      if (!objId) continue;
+      const itemMatrix = parse3MFTransform(item.getAttribute('transform'));
+      const beforeCount = collectedGeoms.length;
+      await collectObjectGeometry(rootPath, objId, itemMatrix, objId, 0);
+      if (collectedGeoms.length > beforeCount) partCount++;
+    }
+  } else {
+    // Fallback for bare legacy 3MF files without a <build> section
+    for (const [objId, obj] of rootParsed.objects.entries()) {
+      if (obj.meshPositions && obj.meshPositions.length >= 9) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(obj.meshPositions, 3));
+        collectedGeoms.push(g);
+        partCount++;
+      }
+    }
+  }
+
+  if (collectedGeoms.length === 0) {
+    throw new Error('3MF dosyasındaki basılabilir 3D parçalar okunamadı.');
+  }
+
+  const merged =
+    collectedGeoms.length === 1 ? collectedGeoms[0] : mergeBufferGeometriesSimple(collectedGeoms);
+
+  const platesMeta: PlateInfo[] =
+    validPlates.length > 0
+      ? validPlates.map((pl) => ({
+          id: pl.id,
+          name: pl.name,
+          partCount: printableItems.filter((item) => pl.objectIds.has(item.getAttribute('objectid') || '')).length,
+        }))
+      : [{ id: 1, name: 'Tabla 1', partCount: Math.max(1, partCount) }];
+
+  return analyzeGeometry(merged, fileName, buildVolume, '3MF', {
+    partCount: Math.max(1, partCount),
+    plates: platesMeta,
+    activePlateId,
+    rawBuffer: buffer,
+  });
 }
 
 export async function parseModelArrayBuffer(
   buffer: ArrayBuffer,
   fileName: string,
-  buildVolume: { x: number; y: number; z: number }
+  buildVolume: { x: number; y: number; z: number },
+  requestedPlateId?: number
 ): Promise<MeshAnalysis> {
   const ext = fileName.split('.').pop()?.toLowerCase();
 
   if (ext === '3mf') {
-    return parse3MFBuffer(buffer, fileName, buildVolume);
+    return parse3MFBuffer(buffer, fileName, buildVolume, requestedPlateId);
   }
 
   if (ext === 'stl') {
@@ -389,7 +907,6 @@ export function createDemoModel(
   }
 
   if (type === 'bridge') {
-    // Tall architectural arch with bridge span + narrow footprint (triggers Brim + Bridge rules!)
     const pillarL = new THREE.BoxGeometry(14, 18, 64);
     pillarL.translate(-26, 0, 32);
 
@@ -412,7 +929,6 @@ export function createDemoModel(
     return analyzeGeometry(merged, 'Kopru_ve_Stabilite_Testi_Demo.stl', buildVolume, 'DEMO');
   }
 
-  // Organic TorusKnot sculpture (high detail + real 45°/55° overhangs)
   const knot = new THREE.TorusKnotGeometry(24, 7.2, 128, 24, 2, 3);
   knot.rotateX(Math.PI / 2);
   knot.translate(0, 0, 36);

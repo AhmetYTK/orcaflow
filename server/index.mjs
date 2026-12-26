@@ -523,6 +523,9 @@ export function startBridgeServer(options = {}) {
 
 // Auto-start when invoked directly via `node server/index.mjs`
 const currentFile = fileURLToPath(import.meta.url);
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(currentFile)) {
+if (
+  process.argv[1] &&
+  path.resolve(process.argv[1]).toLowerCase() === path.resolve(currentFile).toLowerCase()
+) {
   startBridgeServer({ port: PORT });
 }

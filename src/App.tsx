@@ -328,6 +328,29 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleSwitchPlate = async (plateId: number) => {
+    if (!selectedPrinter || !analysis?.rawBuffer || plateId === analysis.activePlateId) return;
+    setLoadingModel(true);
+    try {
+      const next = await parseModelArrayBuffer(
+        analysis.rawBuffer,
+        analysis.fileName,
+        selectedPrinter.buildVolume,
+        plateId
+      );
+      setAnalysis(next);
+      setSlicePercent(100);
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Tabla Değiştirilemedi',
+        detail: err instanceof Error ? err.message : 'Tabla okunurken hata oluştu.',
+      });
+    } finally {
+      setLoadingModel(false);
+    }
+  };
+
   const handleLoadDemo = (type: 'sculpture' | 'mechanical' | 'bridge') => {
     if (!selectedPrinter) return;
     setActiveRecentKey(null);
@@ -759,11 +782,30 @@ export const App: React.FC = () => {
                     <div style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
                       {selectedPrinter.model} Tabla ({selectedPrinter.buildVolume.x}×{selectedPrinter.buildVolume.y}×
                       {selectedPrinter.buildVolume.z} mm)
+                      {analysis && analysis.partCount > 1 ? ` · ${analysis.partCount} Parça` : ''}
                     </div>
                   </div>
                 </div>
 
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  {analysis && analysis.plates.length > 1 && (
+                    <div className="segmented-control" style={{ width: 'auto', display: 'flex' }} role="tablist" aria-label="3MF Tablaları">
+                      {analysis.plates.map((pl) => (
+                        <button
+                          key={pl.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={analysis.activePlateId === pl.id}
+                          className={`segmented-btn ${analysis.activePlateId === pl.id ? 'active' : ''}`}
+                          onClick={() => handleSwitchPlate(pl.id)}
+                          title={`${pl.name} (${pl.partCount} parça)`}
+                        >
+                          Tabla {pl.id} ({pl.partCount})
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   {analysis && (
                     <div className="segmented-control" style={{ width: 'auto', display: 'flex' }}>
                       {(

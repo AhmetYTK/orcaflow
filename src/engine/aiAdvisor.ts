@@ -70,6 +70,55 @@ function roundTo100(val: number): number {
 }
 
 /**
+ * Computes real trapezoidal acceleration-limited average speed over a segment of length segLenMm.
+ * Prevents unrealistic time estimates on detailed/curved/small parts where the nozzle never reaches cruise speed.
+ */
+function calcEffectiveKinematicSpeed(
+  targetSpeedMmS: number,
+  accelMmS2: number,
+  segLenMm: number,
+  volumetricCapMmS: number
+): number {
+  const v = Math.min(targetSpeedMmS, volumetricCapMmS);
+  if (v <= 10) return Math.max(8, v);
+  const a = Math.max(400, accelMmS2);
+  const d = Math.max(1.2, segLenMm);
+  // Klipper / Bambu Lookahead + Square Corner Velocity maintains smooth cornering speed
+  const vj = Math.min(v * 0.48, Math.max(10, Math.sqrt(a) * 0.22));
+  const dRamp = (v * v - vj * vj) / a;
+
+  if (d >= dRamp) {
+    const tRamp = (2 * (v - vj)) / a;
+    const tCruise = (d - dRamp) / v;
+    return Math.max(10, d / (tRamp + tCruise));
+  }
+  const vPeak = Math.sqrt(vj * vj + a * d);
+  const tTri = (2 * (vPeak - vj)) / a;
+  return Math.max(10, d / Math.max(0.001, tTri));
+}
+
+function sampleLayerProfileAtZ(
+  samples: MeshAnalysis['layerSamples'],
+  zMm: number,
+  heightMm: number
+): { perimeterMm: number; areaMm2: number; islands: number } {
+  if (!samples || samples.length === 0 || zMm < 0 || zMm > heightMm) {
+    return { perimeterMm: 0, areaMm2: 0, islands: 0 };
+  }
+  const fIdx = (zMm / Math.max(0.1, heightMm)) * samples.length - 0.5;
+  const i0 = clamp(Math.floor(fIdx), 0, samples.length - 1);
+  const i1 = clamp(i0 + 1, 0, samples.length - 1);
+  const t = clamp(fIdx - i0, 0, 1);
+  const s0 = samples[i0];
+  const s1 = samples[i1];
+  return {
+    perimeterMm: s0.perimeterMm + (s1.perimeterMm - s0.perimeterMm) * t,
+    areaMm2: s0.areaMm2 + (s1.areaMm2 - s0.areaMm2) * t,
+    islands: Math.round(s0.islandEstimate + (s1.islandEstimate - s0.islandEstimate) * t),
+  };
+}
+
+/**
  * OrcaSense Local AI Advisor (Zero Paid APIs).
  * Combines:
  * 1) 3D Mesh Computational Geometry
@@ -213,29 +262,176 @@ export function generateRecommendations(
     const baseRetract = isBowden ? filament.retractionMm + 3.2 : filament.retractionMm;
     const retractionLen = Number(Math.max(0.2, baseRetract + cal.retractionDeltaMm).toFixed(2));
 
-    // Print time & filament mass physics model
-    const shellThicknessMm = wallLoops * lineWidth;
-    const shellVolCm3 = Math.min(
-      analysis.volumeCm3 * 0.86,
-      analysis.surfaceAreaCm2 * (shellThicknessMm / 10) * 0.88
-    );
-    const interiorVolCm3 = Math.max(0, analysis.volumeCm3 - shellVolCm3);
-    const infillVolCm3 = interiorVolCm3 * (infillDensity / 100);
-    const supportVolCm3 = needsSupport
-      ? analysis.volumeCm3 * (Math.max(analysis.overhangPercent55, 4) / 100) * 0.34
-      : 0;
-    const totalPlasticCm3 = shellVolCm3 + infillVolCm3 + supportVolCm3;
-    const estimatedWeightGrams = Number((totalPlasticCm3 * filament.densityGCm3).toFixed(1));
+    // =========================================================================
+    // Real Layer-by-Layer Filament Weight (g) & Trapezoidal Kinematic Time (min)
+    // =========================================================================
+    const initialLayerH = Math.max(0.2, layerHeight);
+    const innerLineW = Number((lineWidth * 1.05).toFixed(2));
+    const topSurfaceSpeed = Math.min(outerWallSpeed, 120);
+    const innerWallAccel = Math.round(defaultAccel * 0.85);
+    const heightMm = Math.max(initialLayerH, analysis.dimensions.z);
+    const numLayers = Math.max(1, Math.ceil((heightMm - initialLayerH) / layerHeight) + 1);
 
-    const avgEffectiveSpeed = outerWallSpeed * 0.35 + innerWallSpeed * 0.35 + infillSpeed * 0.3;
-    const avgFlowMm3S = Math.min(
-      mvsBudget,
-      avgEffectiveSpeed * layerHeight * lineWidth * (mode === 'fast' ? 0.7 : mode === 'medium' ? 0.62 : 0.54)
-    );
-    const extrusionSeconds = (totalPlasticCm3 * 1000) / Math.max(1.2, avgFlowMm3S);
-    const numLayers = Math.max(1, Math.ceil(analysis.dimensions.z / layerHeight));
-    const overheadSeconds = numLayers * (mode === 'fast' ? 0.62 : mode === 'medium' ? 0.88 : 1.25) + 180;
-    const estimatedMinutes = Math.max(5, Math.round((extrusionSeconds + overheadSeconds) / 60));
+    const flowCapOuter = mvsBudget / (layerHeight * lineWidth);
+    const flowCapInner = mvsBudget / (layerHeight * innerLineW);
+    const flowCapFirst = mvsBudget / (initialLayerH * lineWidth);
+
+    const segOuter = Math.max(14, analysis.avgSegmentLengthMm || 18.0);
+    const segInfill = infillPattern === 'gyroid' ? 14 : Math.max(22, segOuter * 1.25);
+
+    const effOuterV = calcEffectiveKinematicSpeed(outerWallSpeed, outerWallAccel, segOuter, flowCapOuter);
+    const effInnerV = calcEffectiveKinematicSpeed(innerWallSpeed, innerWallAccel, segOuter * 1.2, flowCapInner);
+    const effSkinV = calcEffectiveKinematicSpeed(topSurfaceSpeed, defaultAccel, segInfill, flowCapOuter);
+    const effInfillV = calcEffectiveKinematicSpeed(infillSpeed, defaultAccel, segInfill, flowCapInner);
+    const effFirstV = calcEffectiveKinematicSpeed(initialLayerSpeed, 600, segOuter, flowCapFirst);
+    const effSupportV = calcEffectiveKinematicSpeed(Math.min(infillSpeed * 0.72, 160), defaultAccel, 10.0, flowCapInner);
+
+    // Minimum layer time cooling slowdown (OrcaSlicer/Bambu slow_down_layer_time)
+    const filamentCoolingBonus = filament.type === 'PLA' || filament.type === 'Hyper PLA' ? 0 : 2;
+    const minLayerTimeSec = (mode === 'slow' ? 7 : mode === 'medium' ? 5 : 3.5) + filamentCoolingBonus;
+    const overhangSlowFactor = 1 + (analysis.overhangPercent45 / 100) * 0.45;
+
+    // Support column plastic & extrusion length distributed across layers
+    const supportVolMm3 = needsSupport
+      ? Math.max(0, (analysis.supportShadowVolumeCm3 || 0) * 1000 * 0.085)
+      : 0;
+    const supportPathTotalMm = supportVolMm3 / Math.max(0.02, layerHeight * lineWidth);
+    const supportLenPerLayer = supportPathTotalMm / Math.max(1, numLayers * 0.72);
+
+    // Brim & purge plastic
+    const brimPerimMm = analysis.bedPerimeterMm || 2 * Math.sqrt(Math.PI * Math.max(10, analysis.bedContactAreaMm2));
+    const brimWidthMm = needsBrim ? 5.0 : 0;
+    const brimAreaMm2 = needsBrim ? brimPerimMm * brimWidthMm * 0.92 : 0;
+    const brimVolMm3 = brimAreaMm2 * initialLayerH;
+    const purgeVolMm3 = 350; // ~0.43g prime line + skirt/wipe
+
+    // Exact horizontal skin budget derived directly from mesh upward/downward flat surfaces
+    const skinLayersAvg = (topShells + bottomShells) * 0.5;
+    const totalExpectedSkinVolMm3 =
+      (analysis.horizontalSkinAreaMm2 || analysis.bedContactAreaMm2 * 2) * skinLayersAvg * layerHeight;
+
+    const hasRealSamples = Array.isArray(analysis.layerSamples) && analysis.layerSamples.length > 0;
+    const plateDiagMm = Math.hypot(analysis.dimensions.x, analysis.dimensions.y);
+    const avgTravelHopMm = clamp(plateDiagMm * 0.28, 12, 95);
+    const effTravelV = calcEffectiveKinematicSpeed(travelSpeed, defaultAccel, avgTravelHopMm, 999);
+
+    let totalWallMm3 = 0;
+    let totalCoreAvailMm3 = 0;
+    let totalPrintSeconds = 0;
+
+    if (hasRealSamples) {
+      const layerCache: {
+        lh: number;
+        outerArea: number;
+        innerArea: number;
+        remAfterWalls: number;
+        islands: number;
+        isCapZone: boolean;
+      }[] = [];
+
+      const botThickMm = bottomShells * layerHeight;
+      const topThickMm = topShells * layerHeight;
+      let capZoneCoreMm3 = 0;
+
+      for (let L = 0; L < numLayers; L++) {
+        const lh = L === 0 ? initialLayerH : layerHeight;
+        const z = L === 0 ? initialLayerH * 0.5 : initialLayerH + (L - 0.5) * layerHeight;
+        const cur = sampleLayerProfileAtZ(analysis.layerSamples, z, heightMm);
+        const A = cur.areaMm2;
+        const P = cur.perimeterMm;
+        const islands = Math.max(1, cur.islands || analysis.partCount || 1);
+
+        const outerArea = Math.min(A, P * lineWidth);
+        const remAfterOuter = Math.max(0, A - outerArea);
+        const innerArea = Math.min(remAfterOuter, P * Math.max(0, wallLoops - 1) * innerLineW * 0.94);
+        const remAfterWalls = Math.max(0, A - outerArea - innerArea);
+        const isCapZone = z <= botThickMm || z >= heightMm - topThickMm;
+
+        totalWallMm3 += (outerArea + innerArea) * lh;
+        totalCoreAvailMm3 += remAfterWalls * lh;
+        if (isCapZone) capZoneCoreMm3 += remAfterWalls * lh;
+
+        layerCache.push({ lh, outerArea, innerArea, remAfterWalls, islands, isCapZone });
+      }
+
+      const actualSkinVolMm3 = Math.min(totalCoreAvailMm3, Math.max(capZoneCoreMm3, totalExpectedSkinVolMm3));
+      const extraSkinRatio =
+        totalCoreAvailMm3 > capZoneCoreMm3
+          ? clamp((actualSkinVolMm3 - capZoneCoreMm3) / (totalCoreAvailMm3 - capZoneCoreMm3), 0, 0.45)
+          : 0;
+
+      let totalSkinMm3 = 0;
+      let totalInfillMm3 = 0;
+
+      for (let L = 0; L < numLayers; L++) {
+        const row = layerCache[L];
+        if (row.outerArea + row.innerArea + row.remAfterWalls <= 0.05) continue;
+
+        const skinArea = row.isCapZone ? row.remAfterWalls : row.remAfterWalls * extraSkinRatio;
+        const infillArea = Math.max(0, row.remAfterWalls - skinArea) * (infillDensity / 100);
+
+        totalSkinMm3 += skinArea * row.lh;
+        totalInfillMm3 += infillArea * row.lh;
+
+        const outerLen = row.outerArea / lineWidth;
+        const innerLen = row.innerArea / innerLineW;
+        const skinLen = skinArea / lineWidth;
+        const infillLen = infillArea / innerLineW;
+        const supLen = L > 0 && L < numLayers * 0.85 ? supportLenPerLayer : 0;
+
+        let tExtrude: number;
+        if (L === 0) {
+          const brimLen = brimAreaMm2 / lineWidth;
+          tExtrude = (outerLen + innerLen + skinLen + infillLen + brimLen) / effFirstV;
+        } else {
+          tExtrude =
+            (outerLen / effOuterV) * overhangSlowFactor +
+            innerLen / effInnerV +
+            skinLen / effSkinV +
+            infillLen / effInfillV +
+            supLen / effSupportV;
+        }
+
+        const hops = row.islands * 1.6 + (infillLen > 1 ? 1.0 : 0) + (supLen > 1 ? 1.5 : 0);
+        const tTravel = hops * (avgTravelHopMm / effTravelV + 0.16) + 0.16;
+        const tRawLayer = tExtrude + tTravel;
+
+        const totalLayerPath = outerLen + innerLen + skinLen + infillLen + supLen;
+        const tMaxSlowdown = totalLayerPath / 20 + tTravel;
+        const tLayer =
+          L === 0
+            ? tRawLayer
+            : Math.max(tRawLayer, Math.min(minLayerTimeSec, tMaxSlowdown));
+
+        totalPrintSeconds += tLayer;
+      }
+
+      totalWallMm3 += totalSkinMm3 + totalInfillMm3;
+    } else {
+      const shellThicknessMm = wallLoops * lineWidth;
+      const wallVolCm3 = Math.min(
+        analysis.volumeCm3,
+        analysis.surfaceAreaCm2 * (shellThicknessMm / 10) * 0.86
+      );
+      const skinVolCm3 = Math.min(
+        Math.max(0, analysis.volumeCm3 - wallVolCm3),
+        totalExpectedSkinVolMm3 / 1000
+      );
+      const infillVolCm3 = Math.max(0, analysis.volumeCm3 - wallVolCm3 - skinVolCm3) * (infillDensity / 100);
+      totalWallMm3 = (wallVolCm3 + skinVolCm3 + infillVolCm3) * 1000;
+
+      const totalPathMm = (totalWallMm3 + supportVolMm3 + brimVolMm3) / (layerHeight * lineWidth);
+      const avgEffV = effOuterV * 0.35 + effInnerV * 0.35 + effInfillV * 0.3;
+      const rawSec = totalPathMm / avgEffV + numLayers * 1.1;
+      const minCoolSec = Math.min(numLayers * minLayerTimeSec, totalPathMm / 20 + numLayers * 0.7);
+      totalPrintSeconds = Math.max(rawSec, minCoolSec);
+    }
+
+    const totalPlasticCm3 = (totalWallMm3 + supportVolMm3 + brimVolMm3 + purgeVolMm3) / 1000;
+    const estimatedWeightGrams = Number(Math.max(0.5, totalPlasticCm3 * filament.densityGCm3 * 1.03).toFixed(1));
+
+    const startupSeconds = printer.brand === 'Bambu Lab' ? 330 : 270;
+    const estimatedMinutes = Math.max(5, Math.round((totalPrintSeconds + startupSeconds) / 60));
 
     // Context-rich Turkish AI explanations
     if (mode === 'slow') {

@@ -24,14 +24,14 @@ export const ModelViewer3D: React.FC<Props> = ({
   cameraTrigger,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const clipPlaneRef = useRef<THREE.Plane>(new THREE.Plane(new THREE.Vector3(0, -1, 0), 1000));
+  const clipPlaneRef = useRef<THREE.Plane>(new THREE.Plane(new THREE.Vector3(0, -1, 0), 10000));
   const sliceRingRef = useRef<THREE.Mesh | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
-  const modelRadiusRef = useRef<number>(80);
+  const fitDistRef = useRef<number>(220);
+  const targetYRef = useRef<number>(30);
   const [ready, setReady] = useState(false);
 
-  // Initialize Three.js scene whenever geometry, buildVolume, or visualMode changes
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
@@ -41,7 +41,8 @@ export const ModelViewer3D: React.FC<Props> = ({
 
     const scene = new THREE.Scene();
 
-    const camera = new THREE.PerspectiveCamera(38, width / height, 0.5, 2500);
+    const fov = 38;
+    const camera = new THREE.PerspectiveCamera(fov, width / height, 0.5, 4000);
     cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -57,61 +58,87 @@ export const ModelViewer3D: React.FC<Props> = ({
     controls.maxPolarAngle = Math.PI / 2 - 0.02;
     controlsRef.current = controls;
 
-    // Apple Studio 3-point lighting
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x3b4252, 1.2);
+    // Balanced Apple Studio 4-point lighting (ensures zero dark/black faces on complex multi-part plates)
+    const hemi = new THREE.HemisphereLight(0xf8fafc, 0x334155, 1.15);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.45);
-    keyLight.position.set(150, 240, 170);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.3);
+    keyLight.position.set(180, 280, 200);
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x7fb4ff, 0.65);
-    rimLight.position.set(-180, 110, -140);
-    scene.add(rimLight);
+    const fillLight = new THREE.DirectionalLight(0xcbd5e1, 0.7);
+    fillLight.position.set(-200, 140, -160);
+    scene.add(fillLight);
 
-    // Printer Build Plate Grid
-    const plateSize = Math.max(buildVolume.x, buildVolume.y);
-    const grid = new THREE.GridHelper(plateSize, Math.round(plateSize / 20), 0x0071e3, 0x8e8e93);
-    (grid.material as THREE.Material).opacity = 0.26;
-    (grid.material as THREE.Material).transparent = true;
-    scene.add(grid);
+    const backLight = new THREE.DirectionalLight(0x93c5fd, 0.45);
+    backLight.position.set(0, 120, -240);
+    scene.add(backLight);
 
-    // Build Volume Outline (base + subtle height bounding box)
+    // Subtle translucent build plate surface + accurate rectangular build volume grid
+    const plateSurfaceGeo = new THREE.PlaneGeometry(buildVolume.x, buildVolume.y);
+    const plateSurfaceMat = new THREE.MeshBasicMaterial({
+      color: 0x161922,
+      transparent: true,
+      opacity: 0.45,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const plateSurface = new THREE.Mesh(plateSurfaceGeo, plateSurfaceMat);
+    plateSurface.rotation.x = -Math.PI / 2;
+    plateSurface.position.y = -0.35;
+    scene.add(plateSurface);
+
+    // Exact rectangular grid lines matching buildVolume.x and buildVolume.y (every 20 mm)
+    const gridPoints: number[] = [];
+    const halfX = buildVolume.x / 2;
+    const halfY = buildVolume.y / 2;
+    for (let x = -halfX; x <= halfX + 0.01; x += 20) {
+      gridPoints.push(x, -0.15, -halfY, x, -0.15, halfY);
+    }
+    for (let z = -halfY; z <= halfY + 0.01; z += 20) {
+      gridPoints.push(-halfX, -0.15, z, halfX, -0.15, z);
+    }
+    const rectGridGeo = new THREE.BufferGeometry();
+    rectGridGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridPoints, 3));
+    const rectGridMat = new THREE.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.25 });
+    scene.add(new THREE.LineSegments(rectGridGeo, rectGridMat));
+
     const plateGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(buildVolume.x, 1, buildVolume.y));
-    const plateMat = new THREE.LineBasicMaterial({ color: 0x0071e3, transparent: true, opacity: 0.5 });
+    const plateMat = new THREE.LineBasicMaterial({ color: 0x4f86f7, transparent: true, opacity: 0.55 });
     const plateOutline = new THREE.LineSegments(plateGeo, plateMat);
     plateOutline.position.y = -0.5;
     scene.add(plateOutline);
 
-    // Clipping plane (slices along Three.js Y axis, which corresponds to 3D printing Z height!)
+    // Clipping plane (slices along Three.js Y axis = 3D printing Z height)
     const clipHeight = (Math.max(1, slicePercent) / 100) * modelHeightMm + 0.5;
     clipPlaneRef.current.constant = slicePercent >= 100 ? 10000 : clipHeight;
 
-    const material = new THREE.MeshPhysicalMaterial({
-      color: visualMode === 'overhang' ? 0xffffff : 0xd5dae2,
+    const material = new THREE.MeshStandardMaterial({
+      color: visualMode === 'overhang' ? 0xffffff : 0xd4d8e0,
       vertexColors: visualMode === 'overhang',
       wireframe: visualMode === 'wireframe',
-      roughness: visualMode === 'studio' ? 0.28 : 0.42,
-      metalness: visualMode === 'studio' ? 0.18 : 0.06,
-      clearcoat: 0.35,
-      clearcoatRoughness: 0.25,
+      roughness: visualMode === 'studio' ? 0.34 : 0.48,
+      metalness: visualMode === 'studio' ? 0.14 : 0.04,
       side: THREE.DoubleSide,
       clippingPlanes: [clipPlaneRef.current],
     });
 
+    // Convert Z-up slicer coordinates (x, y, z) -> Three.js Y-up (x, z, -y)
     const mesh = new THREE.Mesh(geometry, material);
     mesh.rotation.x = -Math.PI / 2;
     scene.add(mesh);
 
-    // Laser Slice Plane Indicator (visible only when slicePercent < 100)
+    // Compute exact bounding box for smart auto-framing (handles tiny pipes & full 220x220 multi-part plates!)
     geometry.computeBoundingBox();
     const bbox = geometry.boundingBox;
     const size = new THREE.Vector3(60, 60, 60);
     if (bbox) bbox.getSize(size);
 
-    const laserGeo = new THREE.PlaneGeometry(size.x * 1.25, size.y * 1.25);
+    const laserW = Math.min(buildVolume.x, Math.max(size.x * 1.15, 30));
+    const laserD = Math.min(buildVolume.y, Math.max(size.y * 1.15, 30));
+    const laserGeo = new THREE.PlaneGeometry(laserW, laserD);
     const laserMat = new THREE.MeshBasicMaterial({
-      color: 0x0a84ff,
+      color: 0x4f86f7,
       transparent: true,
       opacity: 0.16,
       side: THREE.DoubleSide,
@@ -124,10 +151,16 @@ export const ModelViewer3D: React.FC<Props> = ({
     scene.add(laserMesh);
     sliceRingRef.current = laserMesh;
 
-    const modelRadius = Math.max(size.x, size.y, size.z, 35);
-    modelRadiusRef.current = modelRadius;
-    controls.target.set(0, size.z * 0.44, 0);
-    camera.position.set(modelRadius * 1.48, modelRadius * 1.12, modelRadius * 1.52);
+    // FOV-aware bounding sphere framing
+    const boundingRadius = Math.max(22, Math.hypot(size.x, size.y, size.z) * 0.5);
+    const halfFovRad = ((fov * Math.PI) / 180) * 0.5;
+    const fitDist = (boundingRadius / Math.sin(halfFovRad)) * 1.18;
+    const targetY = Math.max(5, size.z * 0.42);
+    fitDistRef.current = fitDist;
+    targetYRef.current = targetY;
+
+    controls.target.set(0, targetY, 0);
+    camera.position.set(fitDist * 0.62, targetY + fitDist * 0.52, fitDist * 0.66);
     controls.update();
     setReady(true);
 
@@ -156,6 +189,10 @@ export const ModelViewer3D: React.FC<Props> = ({
       resizeObserver.disconnect();
       controls.dispose();
       material.dispose();
+      plateSurfaceGeo.dispose();
+      plateSurfaceMat.dispose();
+      rectGridGeo.dispose();
+      rectGridMat.dispose();
       plateGeo.dispose();
       plateMat.dispose();
       laserGeo.dispose();
@@ -164,7 +201,6 @@ export const ModelViewer3D: React.FC<Props> = ({
     };
   }, [geometry, buildVolume.x, buildVolume.y, visualMode, modelHeightMm]);
 
-  // Smoothly update Z-clipping plane without recreating the scene!
   useEffect(() => {
     const clipHeight = (Math.max(1, slicePercent) / 100) * modelHeightMm;
     clipPlaneRef.current.constant = slicePercent >= 100 ? 10000 : clipHeight;
@@ -174,24 +210,23 @@ export const ModelViewer3D: React.FC<Props> = ({
     }
   }, [slicePercent, modelHeightMm]);
 
-  // Handle Camera Presets
   useEffect(() => {
     if (!ready || !cameraRef.current || !controlsRef.current) return;
-    const r = modelRadiusRef.current;
+    const d = fitDistRef.current;
+    const targetY = targetYRef.current;
     const cam = cameraRef.current;
     const ctrl = controlsRef.current;
-    const targetY = modelHeightMm * 0.44;
     ctrl.target.set(0, targetY, 0);
 
     if (cameraPreset === 'iso') {
-      cam.position.set(r * 1.48, r * 1.12, r * 1.52);
+      cam.position.set(d * 0.62, targetY + d * 0.52, d * 0.66);
     } else if (cameraPreset === 'front') {
-      cam.position.set(0, targetY + r * 0.15, r * 2.15);
+      cam.position.set(0, targetY + d * 0.08, d * 1.05);
     } else if (cameraPreset === 'top') {
-      cam.position.set(0, r * 2.35, 0.01);
+      cam.position.set(0, targetY + d * 1.15, 0.01);
     }
     ctrl.update();
-  }, [cameraPreset, cameraTrigger, ready, modelHeightMm]);
+  }, [cameraPreset, cameraTrigger, ready]);
 
   return (
     <div
