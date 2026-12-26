@@ -172,20 +172,25 @@ export const ModelViewer3D: React.FC<Props> = ({
     };
     animate();
 
+    let resizeRaf = 0;
     const resizeObserver = new ResizeObserver(() => {
-      if (!container) return;
-      const w = container.clientWidth;
-      const h = container.clientHeight;
-      if (w > 0 && h > 0) {
-        camera.aspect = w / h;
-        camera.updateProjectionMatrix();
-        renderer.setSize(w, h);
-      }
+      cancelAnimationFrame(resizeRaf);
+      resizeRaf = requestAnimationFrame(() => {
+        if (!container) return;
+        const w = container.clientWidth;
+        const h = container.clientHeight;
+        if (w > 0 && h > 0) {
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+          renderer.setSize(w, h);
+        }
+      });
     });
     resizeObserver.observe(container);
 
     return () => {
       cancelAnimationFrame(frameId);
+      cancelAnimationFrame(resizeRaf);
       resizeObserver.disconnect();
       controls.dispose();
       material.dispose();

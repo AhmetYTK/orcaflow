@@ -58,15 +58,18 @@ export interface AdvisorBundle {
 }
 
 function clamp(val: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, val));
+  const lo = Math.min(min, max);
+  return Math.max(lo, Math.min(max, val));
 }
 
-function roundTo5(val: number): number {
-  return Math.max(15, Math.round(val / 5) * 5);
+function roundTo5(val: number, maxCap = Infinity): number {
+  const rounded = Math.max(10, Math.round(val / 5) * 5);
+  return Math.min(Math.floor(maxCap), rounded);
 }
 
-function roundTo100(val: number): number {
-  return Math.max(500, Math.round(val / 100) * 100);
+function roundTo100(val: number, maxCap = Infinity): number {
+  const rounded = Math.max(400, Math.round(val / 100) * 100);
+  return Math.min(Math.floor(maxCap), rounded);
 }
 
 /**
@@ -140,12 +143,24 @@ export function generateRecommendations(
     printer.kinematics.startsWith('Bedslinger') || printer.kinematics.startsWith('CoreXZ');
   const isBowden = printer.extruder === 'Bowden Standard';
 
+  const isTpu = filament.type === 'TPU';
   const rawMvs =
     filament.type === 'Hyper PLA'
       ? printer.maxVolumetricFlowHyperPla
       : printer.maxVolumetricFlowStdPla * filament.flowMultiplier;
 
-  const effectiveMvs = Math.max(4, Number((rawMvs * cal.flowSafetyScale).toFixed(1)));
+  // Nozzle orifice physics: 0.2 mm nozzle generates ~8x higher back-pressure than 0.4 mm!
+  const nozzleFlowScale =
+    nozzleDiameter <= 0.25 ? 0.24 : nozzleDiameter >= 0.55 ? 1.18 : 1.0;
+  const nozzleAdjustedMvs =
+    nozzleDiameter <= 0.25
+      ? Math.min(4.5, rawMvs * nozzleFlowScale)
+      : rawMvs * nozzleFlowScale;
+  const tpuCappedMvs = isTpu ? Math.min(4.5, nozzleAdjustedMvs) : nozzleAdjustedMvs;
+  const effectiveMvs = Math.max(
+    nozzleDiameter <= 0.25 ? 1.5 : 3.0,
+    Number((tpuCappedMvs * cal.flowSafetyScale).toFixed(1))
+  );
 
   // Neural + Physics decision gates (adjusted by self-learning calibration biases!)
   const supportScore = neural.supportConfidence + cal.supportBias;
@@ -190,8 +205,8 @@ export function generateRecommendations(
       lineWidth = nozzleDiameter * 1.0;
       mvsFactor = 0.54;
       wallLoops = isMechanical ? 4 : 3;
-      topShells = 5;
-      bottomShells = 5;
+      topShells = clamp(Math.ceil(0.9 / layerHeight), 5, 10);
+      bottomShells = clamp(Math.ceil(0.8 / layerHeight), 4, 10);
       infillDensity = isMechanical ? 25 : 15;
       infillPattern = 'gyroid';
       wallGenerator = 'arachne';
@@ -200,8 +215,8 @@ export function generateRecommendations(
       lineWidth = nozzleDiameter * 1.05;
       mvsFactor = 0.8 + neural.speedHeadroom * 0.08;
       wallLoops = isMechanical ? 3 : 3;
-      topShells = 4;
-      bottomShells = 4;
+      topShells = clamp(Math.ceil(0.8 / layerHeight), 4, 9);
+      bottomShells = clamp(Math.ceil(0.7 / layerHeight), 4, 9);
       infillDensity = isMechanical ? 20 : 15;
       infillPattern = 'gyroid';
       wallGenerator = needsArachne ? 'arachne' : 'classic';
@@ -210,8 +225,8 @@ export function generateRecommendations(
       lineWidth = nozzleDiameter * 1.12;
       mvsFactor = clamp(0.93 + neural.speedHeadroom * 0.05, 0.9, 0.98);
       wallLoops = isMechanical ? 3 : 2;
-      topShells = 3;
-      bottomShells = 3;
+      topShells = clamp(Math.ceil(0.65 / layerHeight), 3, 7);
+      bottomShells = clamp(Math.ceil(0.6 / layerHeight), 3, 7);
       infillDensity = isMechanical ? 15 : 10;
       infillPattern = resolveInfillPattern('fast', slicerTarget);
       wallGenerator = analysis.thinWallRisk > 65 ? 'arachne' : 'classic';
@@ -219,7 +234,20 @@ export function generateRecommendations(
 
     const mvsBudget = effectiveMvs * mvsFactor;
     const flowCapSpeed = calcFlowLimitedSpeed(layerHeight, lineWidth, mvsBudget);
-    const printerCap = printer.maxSpeedMmS * filament.maxSpeedCapFactor * cal.speedScale;
+    const nozzleSpeedCap = nozzleDiameter <= 0.25 ? 160 : Infinity;
+    const tpuSpeedCap = isTpu ? 55 : Infinity;
+    const printerCap = Math.min(
+      printer.maxSpeedMmS,
+      printer.maxSpeedMmS * filament.maxSpeedCapFactor * cal.speedScale,
+      nozzleSpeedCap,
+      tpuSpeedCap
+    );
+    const maxAccelPhysical = isTpu
+      ? Math.min(printer.maxAccelMmS2, 3000)
+      : printer.maxAccelMmS2;
+    const maxOuterAccelPhysical = isTpu
+      ? Math.min(printer.maxAccelMmS2 * 0.75, 1800)
+      : printer.maxAccelMmS2 * 0.75;
 
     const tallDampening = isTall && isBedslinger ? 0.82 : 1.0;
     const accelMult = cal.accelScale * tallDampening;
@@ -232,45 +260,88 @@ export function generateRecommendations(
     let travelSpeed: number;
 
     if (mode === 'slow') {
-      outerWallSpeed = roundTo5(clamp(Math.min(flowCapSpeed * 0.62, printerCap * 0.28, 95) * tallDampening, 20, 110));
-      innerWallSpeed = roundTo5(clamp(Math.min(flowCapSpeed * 0.82, printerCap * 0.42, 150) * tallDampening, 30, 180));
-      infillSpeed = roundTo5(clamp(Math.min(flowCapSpeed, printerCap * 0.5, 180) * tallDampening, 35, 220));
-      defaultAccel = roundTo100(clamp(printer.maxAccelMmS2 * 0.36 * accelMult, 600, 4500));
-      outerWallAccel = roundTo100(clamp(printer.maxAccelMmS2 * 0.22 * accelMult, 500, 2400));
-      travelSpeed = roundTo5(clamp(printer.maxSpeedMmS * 0.68, 120, 420));
+      outerWallSpeed = roundTo5(
+        clamp(Math.min(flowCapSpeed * 0.62, printerCap * 0.55, isTpu ? 30 : 95) * tallDampening, 15, Math.min(110, printerCap)),
+        printerCap
+      );
+      innerWallSpeed = roundTo5(
+        clamp(Math.min(flowCapSpeed * 0.82, printerCap * 0.72, isTpu ? 35 : 150) * tallDampening, 20, Math.min(180, printerCap)),
+        printerCap
+      );
+      infillSpeed = roundTo5(
+        clamp(Math.min(flowCapSpeed, printerCap * 0.8, isTpu ? 40 : 180) * tallDampening, 25, Math.min(220, printerCap)),
+        printerCap
+      );
+      defaultAccel = roundTo100(clamp(maxAccelPhysical * 0.36 * accelMult, 500, Math.min(4500, maxAccelPhysical)), maxAccelPhysical);
+      outerWallAccel = roundTo100(clamp(maxAccelPhysical * 0.22 * accelMult, 400, Math.min(2400, maxOuterAccelPhysical)), maxOuterAccelPhysical);
+      const travelCap = isTpu ? Math.min(printer.maxSpeedMmS, 200) : Math.min(printer.maxSpeedMmS, 420);
+      travelSpeed = roundTo5(clamp(printer.maxSpeedMmS * 0.68, 80, travelCap), travelCap);
     } else if (mode === 'medium') {
-      outerWallSpeed = roundTo5(clamp(Math.min(flowCapSpeed * 0.78, printerCap * 0.46, 175) * tallDampening, 35, 195));
-      innerWallSpeed = roundTo5(clamp(Math.min(flowCapSpeed * 0.96, printerCap * 0.68, 280) * tallDampening, 45, 310));
-      infillSpeed = roundTo5(clamp(Math.min(flowCapSpeed, printerCap * 0.76, 330) * tallDampening, 50, 360));
-      defaultAccel = roundTo100(clamp(printer.maxAccelMmS2 * 0.62 * accelMult, 900, 10000));
-      outerWallAccel = roundTo100(clamp(printer.maxAccelMmS2 * 0.34 * accelMult, 700, 4200));
-      travelSpeed = roundTo5(clamp(printer.maxSpeedMmS * 0.86, 150, 560));
+      outerWallSpeed = roundTo5(
+        clamp(Math.min(flowCapSpeed * 0.78, printerCap * 0.75, isTpu ? 40 : 175) * tallDampening, 20, Math.min(195, printerCap)),
+        printerCap
+      );
+      innerWallSpeed = roundTo5(
+        clamp(Math.min(flowCapSpeed * 0.96, printerCap * 0.88, isTpu ? 45 : 280) * tallDampening, 25, Math.min(310, printerCap)),
+        printerCap
+      );
+      infillSpeed = roundTo5(
+        clamp(Math.min(flowCapSpeed, printerCap * 0.92, isTpu ? 50 : 330) * tallDampening, 30, Math.min(360, printerCap)),
+        printerCap
+      );
+      defaultAccel = roundTo100(clamp(maxAccelPhysical * 0.62 * accelMult, 700, Math.min(10000, maxAccelPhysical)), maxAccelPhysical);
+      outerWallAccel = roundTo100(clamp(maxAccelPhysical * 0.34 * accelMult, 500, Math.min(4200, maxOuterAccelPhysical)), maxOuterAccelPhysical);
+      const travelCap = isTpu ? Math.min(printer.maxSpeedMmS, 230) : Math.min(printer.maxSpeedMmS, 560);
+      travelSpeed = roundTo5(clamp(printer.maxSpeedMmS * 0.86, 100, travelCap), travelCap);
     } else {
-      outerWallSpeed = roundTo5(clamp(Math.min(flowCapSpeed * 0.92, printerCap * 0.78) * tallDampening, 45, printerCap));
-      innerWallSpeed = roundTo5(clamp(Math.min(flowCapSpeed, printerCap * 0.92) * tallDampening, 55, printerCap));
-      infillSpeed = roundTo5(clamp(Math.min(flowCapSpeed * 1.04, printerCap * 0.98) * tallDampening, 65, printerCap));
-      defaultAccel = roundTo100(clamp(printer.maxAccelMmS2 * 0.95 * accelMult, 1200, printer.maxAccelMmS2));
-      outerWallAccel = roundTo100(clamp(printer.maxAccelMmS2 * 0.64 * accelMult, 900, printer.maxAccelMmS2 * 0.75));
-      travelSpeed = roundTo5(clamp(printer.maxSpeedMmS, 180, 900));
+      outerWallSpeed = roundTo5(
+        clamp(Math.min(flowCapSpeed * 0.92, printerCap * 0.88, isTpu ? 45 : printerCap) * tallDampening, 25, printerCap),
+        printerCap
+      );
+      innerWallSpeed = roundTo5(
+        clamp(Math.min(flowCapSpeed, printerCap * 0.95, isTpu ? 50 : printerCap) * tallDampening, 30, printerCap),
+        printerCap
+      );
+      infillSpeed = roundTo5(
+        clamp(Math.min(flowCapSpeed * 1.04, printerCap * 0.98, isTpu ? 55 : printerCap) * tallDampening, 35, printerCap),
+        printerCap
+      );
+      defaultAccel = roundTo100(clamp(maxAccelPhysical * 0.95 * accelMult, 800, maxAccelPhysical), maxAccelPhysical);
+      outerWallAccel = roundTo100(clamp(maxAccelPhysical * 0.64 * accelMult, 600, maxOuterAccelPhysical), maxOuterAccelPhysical);
+      const travelCap = isTpu ? Math.min(printer.maxSpeedMmS, 250) : Math.min(printer.maxSpeedMmS, 900);
+      travelSpeed = roundTo5(clamp(printer.maxSpeedMmS, 120, travelCap), travelCap);
     }
 
-    const overhangSpeed50 = mode === 'slow' ? 25 : mode === 'medium' ? 35 : 45;
-    const bridgeSpeed = mode === 'slow' ? 28 : mode === 'medium' ? 38 : 48;
-    const initialLayerSpeed = mode === 'slow' ? 28 : mode === 'medium' ? 42 : 55;
+    const overhangSpeed50 = Math.min(outerWallSpeed, mode === 'slow' ? 25 : mode === 'medium' ? 35 : 45);
+    const bridgeSpeed = Math.min(outerWallSpeed, mode === 'slow' ? 28 : mode === 'medium' ? 38 : 48);
+    const initialLayerSpeed = isTpu
+      ? mode === 'slow' ? 18 : mode === 'medium' ? 22 : 25
+      : Math.min(outerWallSpeed, mode === 'slow' ? 28 : mode === 'medium' ? 42 : 55);
     const supportType = 'tree(auto)';
     const brimType = needsBrim ? 'outer_only' : 'no_brim';
-    const baseRetract = isBowden ? filament.retractionMm + 3.2 : filament.retractionMm;
-    const retractionLen = Number(Math.max(0.2, baseRetract + cal.retractionDeltaMm).toFixed(2));
+    const baseRetract = isBowden
+      ? isTpu
+        ? 1.0
+        : filament.retractionMm + 3.2
+      : filament.retractionMm;
+    const retractionLen = Number(
+      clamp(baseRetract + cal.retractionDeltaMm, 0.2, isBowden && isTpu ? 1.5 : 8.0).toFixed(2)
+    );
 
     // =========================================================================
     // Real Layer-by-Layer Filament Weight (g) & Trapezoidal Kinematic Time (min)
     // =========================================================================
-    const initialLayerH = Math.max(0.2, layerHeight);
+    const initialLayerH = Number(
+      Math.min(nozzleDiameter * 0.75, Math.max(nozzleDiameter * 0.5, layerHeight)).toFixed(2)
+    );
     const innerLineW = Number((lineWidth * 1.05).toFixed(2));
     const topSurfaceSpeed = Math.min(outerWallSpeed, 120);
     const innerWallAccel = Math.round(defaultAccel * 0.85);
     const heightMm = Math.max(initialLayerH, analysis.dimensions.z);
-    const numLayers = Math.max(1, Math.ceil((heightMm - initialLayerH) / layerHeight) + 1);
+    const numLayers =
+      heightMm <= initialLayerH * 1.15
+        ? 1
+        : Math.max(1, Math.round((heightMm - initialLayerH) / layerHeight) + 1);
 
     const flowCapOuter = mvsBudget / (layerHeight * lineWidth);
     const flowCapInner = mvsBudget / (layerHeight * innerLineW);
@@ -427,7 +498,10 @@ export function generateRecommendations(
       totalPrintSeconds = Math.max(rawSec, minCoolSec);
     }
 
-    const totalPlasticCm3 = (totalWallMm3 + supportVolMm3 + brimVolMm3 + purgeVolMm3) / 1000;
+    // Cap part plastic volume at solid mesh volume (prevents thin-sheet rounding inflation)
+    const maxSolidMm3 = analysis.volumeCm3 > 0 ? analysis.volumeCm3 * 1000 * 1.04 : Infinity;
+    const cappedPartMm3 = Math.min(totalWallMm3, maxSolidMm3);
+    const totalPlasticCm3 = (cappedPartMm3 + supportVolMm3 + brimVolMm3 + purgeVolMm3) / 1000;
     const estimatedWeightGrams = Number(Math.max(0.5, totalPlasticCm3 * filament.densityGCm3 * 1.03).toFixed(1));
 
     const startupSeconds = printer.brand === 'Bambu Lab' ? 330 : 270;
@@ -481,6 +555,12 @@ export function generateRecommendations(
       );
     }
 
+    if (isTpu && isBowden) {
+      reasons.push(
+        `Uyarı: ${printer.model} Bowden ekstrüderli olduğu için TPU baskıda tıkanma riskine karşı geri çekme ${retractionLen} mm ve hızlar güvenli tavanla sınırlandı.`
+      );
+    }
+
     if (cal.feedbackCount > 0) {
       reasons.push(`Kendi kendine öğrenen yazıcı kalibrasyonu aktif: ${cal.lastFeedbackLabel}.`);
     }
@@ -493,8 +573,10 @@ export function generateRecommendations(
     const orcaJson = buildSlicerProcessJson(
       {
         profileName: orcaProfileName,
-        inherits: resolveSlicerInherits(printer, mode, slicerTarget),
+        inherits: resolveSlicerInherits(printer, mode, slicerTarget, nozzleDiameter),
+        nozzleDiameter,
         layerHeight,
+        initialLayerHeight: initialLayerH,
         lineWidth,
         wallLoops,
         wallGenerator,

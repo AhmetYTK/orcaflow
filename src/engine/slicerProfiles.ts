@@ -37,27 +37,62 @@ export const SLICERS: Record<SlicerTarget, SlicerMeta> = {
 export function resolveSlicerInherits(
   printer: PrinterSpec,
   mode: 'slow' | 'medium' | 'fast',
-  target: SlicerTarget
+  target: SlicerTarget,
+  nozzleDiameter = 0.4
 ): string {
+  const is02 = nozzleDiameter <= 0.25;
+  const is06 = nozzleDiameter >= 0.55;
+
   if (target === 'orca') {
-    return printer.orcaInherits[mode];
+    const base = printer.orcaInherits[mode];
+    if (!is02 && !is06) return base;
+    const atIdx = base.indexOf('@');
+    const suffix = atIdx >= 0 ? base.slice(atIdx) : `@${printer.shortName}`;
+    const prefix = is02
+      ? mode === 'slow'
+        ? '0.08mm Extra Fine'
+        : mode === 'medium'
+        ? '0.10mm Standard'
+        : '0.14mm Optimal'
+      : mode === 'slow'
+      ? '0.18mm Standard'
+      : mode === 'medium'
+      ? '0.24mm Standard'
+      : '0.36mm Draft';
+    return `${prefix} ${suffix} ${nozzleDiameter} nozzle`;
   }
 
-  // Bambu Studio native process base names
-  const prefix =
-    mode === 'slow' ? '0.12mm Fine' : mode === 'medium' ? '0.16mm Optimal' : '0.24mm Draft';
+  // Bambu Studio native process base names (nozzle-aware!)
+  const prefix = is02
+    ? mode === 'slow'
+      ? '0.08mm Extra Fine'
+      : mode === 'medium'
+      ? '0.10mm Standard'
+      : '0.14mm Optimal'
+    : is06
+    ? mode === 'slow'
+      ? '0.18mm Standard'
+      : mode === 'medium'
+      ? '0.24mm Standard'
+      : '0.36mm Draft'
+    : mode === 'slow'
+    ? '0.12mm Fine'
+    : mode === 'medium'
+    ? '0.16mm Optimal'
+    : '0.24mm Draft';
+
+  const nozzleSuffix = is02 || is06 ? ` ${nozzleDiameter} nozzle` : '';
 
   if (printer.brand === 'Bambu Lab') {
-    if (printer.id === 'bambulab-a1-mini') return `${prefix} @BBL A1M`;
-    if (printer.id === 'bambulab-a1' || printer.id === 'bambulab-a2l') return `${prefix} @BBL A1`;
-    if (printer.id === 'bambulab-h2d') return `${prefix} @BBL H2D`;
-    if (printer.id === 'bambulab-x1e') return `${prefix} @BBL X1E`;
-    // P1P, P1S, X1C all share @BBL X1C process profiles in Bambu Studio
-    return `${prefix} @BBL X1C`;
+    if (printer.id === 'bambulab-a1-mini') return `${prefix} @BBL A1M${nozzleSuffix}`;
+    if (printer.id === 'bambulab-a1' || printer.id === 'bambulab-a2l') return `${prefix} @BBL A1${nozzleSuffix}`;
+    if (printer.id === 'bambulab-h2d') return `${prefix} @BBL H2D${nozzleSuffix}`;
+    // P1P, P1S, X1C, X1E all share @BBL X1C process profiles in Bambu Studio
+    return `${prefix} @BBL X1C${nozzleSuffix}`;
   }
 
   // Fallback for non-Bambu printers when exporting Bambu Studio compatible JSON
-  return `${prefix} @BBL X1C`;
+  return `${prefix} @BBL X1C${nozzleSuffix}`;
 }
 
 /**
@@ -77,7 +112,9 @@ export function resolveInfillPattern(
 export interface RawProcessParams {
   profileName: string;
   inherits: string;
+  nozzleDiameter: number;
   layerHeight: number;
+  initialLayerHeight: number;
   lineWidth: number;
   wallLoops: number;
   wallGenerator: 'arachne' | 'classic';
@@ -121,7 +158,7 @@ export function buildSlicerProcessJson(
     inherits: params.inherits,
     version: SLICERS[target].versionTag,
     layer_height: String(params.layerHeight),
-    initial_layer_print_height: String(Math.max(0.2, params.layerHeight)),
+    initial_layer_print_height: String(params.initialLayerHeight),
     line_width: String(Number(params.lineWidth.toFixed(2))),
     outer_wall_line_width: String(Number(params.lineWidth.toFixed(2))),
     inner_wall_line_width: String(Number((params.lineWidth * 1.05).toFixed(2))),
@@ -152,7 +189,7 @@ export function buildSlicerProcessJson(
     brim_width: params.needsBrim ? '5' : '0',
     seam_position: params.mode === 'slow' ? 'back' : 'aligned',
     reduce_crossing_wall: params.mode === 'fast' ? '0' : '1',
-    elefant_foot_compensation: '0.15',
+    elefant_foot_compensation: String(Number(Math.min(0.15, params.nozzleDiameter * 0.3).toFixed(2))),
   };
 
   if (target === 'bambu') {

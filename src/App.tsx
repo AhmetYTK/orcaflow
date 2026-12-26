@@ -26,6 +26,7 @@ import {
   parseModelFile,
 } from './engine/meshAnalyzer';
 import { generateRecommendations, PrintPresetRecommendation } from './engine/aiAdvisor';
+import { buildConfigured3MF } from './engine/projectExporter';
 import { SLICERS, SlicerTarget } from './engine/slicerProfiles';
 import {
   applyPrintFeedback,
@@ -131,6 +132,7 @@ export const App: React.FC = () => {
   const [dragging, setDragging] = useState<boolean>(false);
   const [loadingModel, setLoadingModel] = useState<boolean>(false);
   const [installingMode, setInstallingMode] = useState<string | null>(null);
+  const [exporting3mfMode, setExporting3mfMode] = useState<string | null>(null);
   const [bridgeState, setBridgeState] = useState<BridgeState>(EMPTY_BRIDGE);
   const [liveUpdateBanner, setLiveUpdateBanner] = useState<{
     slicer: SlicerTarget;
@@ -154,6 +156,8 @@ export const App: React.FC = () => {
   );
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const loadRequestIdRef = useRef<number>(0);
+  const fetchAbortRef = useRef<AbortController | null>(null);
 
   const activeSlicerInfo = bridgeState.slicers[slicerTarget];
   const activeSlicerMeta = SLICERS[slicerTarget];
@@ -251,12 +255,15 @@ export const App: React.FC = () => {
     localStorage.setItem(STORAGE_PRINTER_KEY, printer.id);
     setShowOnboarding(false);
     if (analysis) {
+      const isDelta = printer.kinematics.startsWith('Delta');
       setAnalysis({
         ...analysis,
-        fitsOnBed:
-          analysis.dimensions.x <= printer.buildVolume.x &&
-          analysis.dimensions.y <= printer.buildVolume.y &&
-          analysis.dimensions.z <= printer.buildVolume.z,
+        fitsOnBed: isDelta
+          ? Math.hypot(analysis.dimensions.x, analysis.dimensions.y) <= printer.buildVolume.x + 0.5 &&
+            analysis.dimensions.z <= printer.buildVolume.z + 0.5
+          : analysis.dimensions.x <= printer.buildVolume.x + 0.5 &&
+            analysis.dimensions.y <= printer.buildVolume.y + 0.5 &&
+            analysis.dimensions.z <= printer.buildVolume.z + 0.5,
       });
     }
   };
@@ -276,10 +283,17 @@ export const App: React.FC = () => {
   const handleFile = useCallback(
     async (file: File) => {
       if (!selectedPrinter) return;
+      fetchAbortRef.current?.abort();
+      const reqId = ++loadRequestIdRef.current;
       setLoadingModel(true);
       setActiveRecentKey(null);
       try {
-        const result = await parseModelFile(file, selectedPrinter.buildVolume);
+        const result = await parseModelFile(
+          file,
+          selectedPrinter.buildVolume,
+          selectedPrinter.kinematics.startsWith('Delta')
+        );
+        if (reqId !== loadRequestIdRef.current) return;
         setAnalysis(result);
         setSlicePercent(100);
         showToast({
@@ -288,13 +302,14 @@ export const App: React.FC = () => {
           detail: `${result.fileName} (${result.triangleCount.toLocaleString('tr-TR')} üçgen) ${result.analysisTimeMs} ms içinde incelendi.`,
         });
       } catch (err) {
+        if (reqId !== loadRequestIdRef.current) return;
         showToast({
           type: 'error',
           title: 'Model Yüklenemedi',
           detail: err instanceof Error ? err.message : 'Dosya okunurken hata oluştu.',
         });
       } finally {
-        setLoadingModel(false);
+        if (reqId === loadRequestIdRef.current) setLoadingModel(false);
       }
     },
     [selectedPrinter, showToast]
@@ -302,14 +317,28 @@ export const App: React.FC = () => {
 
   const handleLoadRecentProject = async (sourceSlicer: SlicerTarget, proj: { id: string; name: string }) => {
     if (!selectedPrinter) return;
+    fetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+    const reqId = ++loadRequestIdRef.current;
     setLoadingModel(true);
     setActiveRecentKey(`${sourceSlicer}:${proj.id}`);
     setLiveUpdateBanner(null);
     try {
-      const resp = await fetch(`/api/slicer/${sourceSlicer}/recent-file/${encodeURIComponent(proj.id)}`);
+      const resp = await fetch(`/api/slicer/${sourceSlicer}/recent-file/${encodeURIComponent(proj.id)}`, {
+        signal: controller.signal,
+      });
       if (!resp.ok) throw new Error('Proje dosyası okunamadı.');
       const buffer = await resp.arrayBuffer();
-      const result = await parseModelArrayBuffer(buffer, proj.name, selectedPrinter.buildVolume);
+      if (reqId !== loadRequestIdRef.current) return;
+      const result = await parseModelArrayBuffer(
+        buffer,
+        proj.name,
+        selectedPrinter.buildVolume,
+        undefined,
+        selectedPrinter.kinematics.startsWith('Delta')
+      );
+      if (reqId !== loadRequestIdRef.current) return;
       setAnalysis(result);
       setSlicePercent(100);
       showToast({
@@ -318,43 +347,56 @@ export const App: React.FC = () => {
         detail: `${proj.name} analiz edildi — ${activeSlicerMeta.label} için 3 profil hazırlandı.`,
       });
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (reqId !== loadRequestIdRef.current) return;
       showToast({
         type: 'error',
         title: 'Proje Yüklenemedi',
         detail: err instanceof Error ? err.message : 'Dosya okuma hatası.',
       });
     } finally {
-      setLoadingModel(false);
+      if (reqId === loadRequestIdRef.current) setLoadingModel(false);
     }
   };
 
   const handleSwitchPlate = async (plateId: number) => {
     if (!selectedPrinter || !analysis?.rawBuffer || plateId === analysis.activePlateId) return;
+    const reqId = ++loadRequestIdRef.current;
     setLoadingModel(true);
     try {
       const next = await parseModelArrayBuffer(
         analysis.rawBuffer,
         analysis.fileName,
         selectedPrinter.buildVolume,
-        plateId
+        plateId,
+        selectedPrinter.kinematics.startsWith('Delta')
       );
+      if (reqId !== loadRequestIdRef.current) return;
       setAnalysis(next);
       setSlicePercent(100);
     } catch (err) {
+      if (reqId !== loadRequestIdRef.current) return;
       showToast({
         type: 'error',
         title: 'Tabla Değiştirilemedi',
         detail: err instanceof Error ? err.message : 'Tabla okunurken hata oluştu.',
       });
     } finally {
-      setLoadingModel(false);
+      if (reqId === loadRequestIdRef.current) setLoadingModel(false);
     }
   };
 
   const handleLoadDemo = (type: 'sculpture' | 'mechanical' | 'bridge') => {
     if (!selectedPrinter) return;
+    fetchAbortRef.current?.abort();
+    loadRequestIdRef.current++;
+    setLoadingModel(false);
     setActiveRecentKey(null);
-    const demo = createDemoModel(type, selectedPrinter.buildVolume);
+    const demo = createDemoModel(
+      type,
+      selectedPrinter.buildVolume,
+      selectedPrinter.kinematics.startsWith('Delta')
+    );
     setAnalysis(demo);
     setSlicePercent(100);
     showToast({
@@ -368,6 +410,88 @@ export const App: React.FC = () => {
     if (!selectedPrinter || !analysis) return null;
     return generateRecommendations(selectedPrinter, filament, analysis, nozzle, calibration, slicerTarget);
   }, [selectedPrinter, filament, analysis, nozzle, calibration, slicerTarget]);
+
+  const handleDownloadConfigured3MF = async (preset: PrintPresetRecommendation) => {
+    if (!analysis || !selectedPrinter) return;
+    setExporting3mfMode(preset.mode);
+    try {
+      const { fileName, bytes } = await buildConfigured3MF(
+        analysis,
+        preset,
+        selectedPrinter,
+        filament,
+        slicerTarget,
+        nozzle
+      );
+      const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'model/3mf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast({
+        type: 'success',
+        title: 'Ayarlı .3MF İndirildi (Aç-Kapa Yok)',
+        detail: `${fileName} hazır. Açık ${activeSlicerMeta.label} penceresine sürükleyip bırakarak anında dilimleyebilirsiniz.`,
+      });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: '3MF Oluşturulamadı',
+        detail: err instanceof Error ? err.message : 'Dosya paketlenemedi.',
+      });
+    } finally {
+      setExporting3mfMode(null);
+    }
+  };
+
+  const handleOpenConfigured3MF = async (preset: PrintPresetRecommendation) => {
+    if (!analysis || !selectedPrinter) return;
+    if (!bridgeState.connected) {
+      await handleDownloadConfigured3MF(preset);
+      return;
+    }
+    setExporting3mfMode(preset.mode);
+    try {
+      const { fileName, bytes } = await buildConfigured3MF(
+        analysis,
+        preset,
+        selectedPrinter,
+        filament,
+        slicerTarget,
+        nozzle
+      );
+      // Fast chunked Uint8Array -> base64 conversion
+      let binary = '';
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+      }
+      const base64Data = btoa(binary);
+
+      const resp = await fetch(`/api/slicer/${slicerTarget}/open-3mf`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fileName, base64Data }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || 'Açılamadı.');
+      showToast({
+        type: 'success',
+        title: `${activeSlicerMeta.label}’da Ayarlı Açıldı`,
+        detail: data.message,
+      });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Doğrudan Açılamadı',
+        detail: err instanceof Error ? err.message : 'Lütfen .3MF İndir butonunu deneyin.',
+      });
+    } finally {
+      setExporting3mfMode(null);
+    }
+  };
 
   const handleDownloadJson = (preset: PrintPresetRecommendation) => {
     const blob = new Blob([JSON.stringify(preset.orcaJson, null, 2)], { type: 'application/json' });
@@ -807,7 +931,7 @@ export const App: React.FC = () => {
                   )}
 
                   {analysis && (
-                    <div className="segmented-control" style={{ width: 'auto', display: 'flex' }}>
+                    <div className="segmented-control" style={{ width: 'auto', display: 'flex' }} role="group" aria-label="3D Görüntüleme Modu">
                       {(
                         [
                           ['overhang', 'Sarkma'],
@@ -818,6 +942,7 @@ export const App: React.FC = () => {
                         <button
                           key={mode}
                           type="button"
+                          aria-pressed={visualMode === mode}
                           className={`segmented-btn ${visualMode === mode ? 'active' : ''}`}
                           onClick={() => setVisualMode(mode)}
                         >
@@ -878,11 +1003,12 @@ export const App: React.FC = () => {
                       cameraTrigger={cameraTrigger}
                     />
 
-                    <div className="viewer-controls-right">
+                    <div className="viewer-controls-right" role="group" aria-label="Kamera Açısı">
                       {(['iso', 'front', 'top'] as const).map((cam) => (
                         <button
                           key={cam}
                           type="button"
+                          aria-pressed={cameraPreset === cam}
                           className="apple-btn apple-btn-secondary apple-btn-sm"
                           style={{
                             padding: '5px 10px',
@@ -1002,10 +1128,16 @@ export const App: React.FC = () => {
                 <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginTop: 6 }}>
                   Nozul {filament.nozzleTempC}°C · Tabla {filament.bedTempC}°C · Fan %{filament.fanSpeedPercent} · Geri
                   Çekme{' '}
-                  {(
-                    (selectedPrinter.extruder === 'Bowden Standard'
-                      ? filament.retractionMm + 3.2
-                      : filament.retractionMm) + calibration.retractionDeltaMm
+                  {Math.min(
+                    selectedPrinter.extruder === 'Bowden Standard' && filament.type === 'TPU' ? 1.5 : 8.0,
+                    Math.max(
+                      0.2,
+                      (selectedPrinter.extruder === 'Bowden Standard'
+                        ? filament.type === 'TPU'
+                          ? 1.0
+                          : filament.retractionMm + 3.2
+                        : filament.retractionMm) + calibration.retractionDeltaMm
+                    )
                   ).toFixed(2)}{' '}
                   mm
                 </div>
@@ -1013,11 +1145,13 @@ export const App: React.FC = () => {
 
               <div>
                 <div className="section-label">Nozul Çapı</div>
-                <div className="segmented-control" style={{ maxWidth: 280 }}>
+                <div className="segmented-control" style={{ maxWidth: 280 }} role="radiogroup" aria-label="Nozul çapı">
                   {[0.2, 0.4, 0.6].map((n) => (
                     <button
                       key={n}
                       type="button"
+                      role="radio"
+                      aria-checked={nozzle === n}
                       className={`segmented-btn ${nozzle === n ? 'active' : ''}`}
                       onClick={() => setNozzle(n)}
                     >
@@ -1188,7 +1322,11 @@ export const App: React.FC = () => {
                     preset={preset}
                     slicerTarget={slicerTarget}
                     slicerReadyOnDisk={activeSlicerReadyOnDisk}
+                    bridgeConnected={bridgeState.connected}
                     installing={installingMode === preset.mode || installingMode === 'all'}
+                    exporting3mf={exporting3mfMode === preset.mode}
+                    onOpenConfigured3MF={handleOpenConfigured3MF}
+                    onDownloadConfigured3MF={handleDownloadConfigured3MF}
                     onInstallToSlicer={handleInstallToSlicer}
                     onDownloadJson={handleDownloadJson}
                   />

@@ -34,13 +34,35 @@ export const DEFAULT_WEIGHTS = (printerId: string): PrinterCalibrationWeights =>
   updatedAt: Date.now(),
 });
 
+function clamp(v: number, min: number, max: number, fallback = min): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return fallback;
+  return Math.max(min, Math.min(max, v));
+}
+
 export function loadCalibration(printerId: string): PrinterCalibrationWeights {
+  const defaults = DEFAULT_WEIGHTS(printerId);
   try {
     const raw = localStorage.getItem(STORAGE_PREFIX + printerId);
-    if (!raw) return DEFAULT_WEIGHTS(printerId);
-    return { ...DEFAULT_WEIGHTS(printerId), ...JSON.parse(raw) };
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return defaults;
+    return {
+      printerId,
+      speedScale: clamp(Number(parsed.speedScale), 0.72, 1.12, defaults.speedScale),
+      accelScale: clamp(Number(parsed.accelScale), 0.62, 1.1, defaults.accelScale),
+      flowSafetyScale: clamp(Number(parsed.flowSafetyScale), 0.72, 1.08, defaults.flowSafetyScale),
+      brimBias: clamp(Number(parsed.brimBias), 0, 0.36, defaults.brimBias),
+      supportBias: clamp(Number(parsed.supportBias), -0.05, 0.25, defaults.supportBias),
+      retractionDeltaMm: clamp(Number(parsed.retractionDeltaMm), -0.2, 0.6, defaults.retractionDeltaMm),
+      feedbackCount: Math.max(0, Math.floor(clamp(Number(parsed.feedbackCount), 0, 10000, 0))),
+      lastFeedbackLabel:
+        typeof parsed.lastFeedbackLabel === 'string' && parsed.lastFeedbackLabel.trim()
+          ? parsed.lastFeedbackLabel.slice(0, 120)
+          : defaults.lastFeedbackLabel,
+      updatedAt: clamp(Number(parsed.updatedAt), 0, Number.MAX_SAFE_INTEGER, defaults.updatedAt),
+    };
   } catch {
-    return DEFAULT_WEIGHTS(printerId);
+    return defaults;
   }
 }
 
@@ -56,10 +78,6 @@ export function resetCalibration(printerId: string): PrinterCalibrationWeights {
   const fresh = DEFAULT_WEIGHTS(printerId);
   saveCalibration(fresh);
   return fresh;
-}
-
-function clamp(v: number, min: number, max: number) {
-  return Math.max(min, Math.min(max, v));
 }
 
 export const FEEDBACK_OPTIONS: {

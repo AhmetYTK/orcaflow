@@ -13,39 +13,39 @@ let tray = null;
 let bridgeHandle = null;
 let isQuitting = false;
 
-// Prevent multiple duplicate desktop instances
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
-  app.quit();
-} else {
-  app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
-    }
-  });
-}
-
-function getIconPath() {
-  const candidates = [
-    path.join(ROOT_DIR, 'build', 'icon.ico'),
-    path.join(ROOT_DIR, 'build', 'icon.png'),
-    path.join(ROOT_DIR, 'public', 'orcaflow-logo.jpg'),
-  ];
+function resolveUnpackedAsset(...segments) {
+  const candidates = [];
+  if (process.resourcesPath) {
+    candidates.push(path.join(process.resourcesPath, 'app.asar.unpacked', ...segments));
+  }
+  candidates.push(path.join(ROOT_DIR, ...segments));
   for (const c of candidates) {
     if (fs.existsSync(c)) return c;
   }
   return undefined;
 }
 
+function getWindowIconImage() {
+  const iconFile =
+    resolveUnpackedAsset('build', 'icon.ico') ||
+    resolveUnpackedAsset('build', 'icon.png') ||
+    resolveUnpackedAsset('public', 'orcaflow-logo.png');
+  if (!iconFile) return undefined;
+  const img = nativeImage.createFromPath(iconFile);
+  return img.isEmpty() ? undefined : img;
+}
+
 function createTray() {
-  const pngPath = path.join(ROOT_DIR, 'build', 'icon.png');
-  const iconFile = fs.existsSync(pngPath) ? pngPath : getIconPath();
+  if (tray) return;
+  const iconFile =
+    resolveUnpackedAsset('build', 'icon.png') ||
+    resolveUnpackedAsset('build', 'icon.ico');
   if (!iconFile) return;
 
   try {
-    const img = nativeImage.createFromPath(iconFile).resize({ width: 16, height: 16 });
+    const raw = nativeImage.createFromPath(iconFile);
+    if (raw.isEmpty()) return;
+    const img = raw.resize({ width: 16, height: 16 });
     tray = new Tray(img);
     tray.setToolTip('OrcaFlow — Arakesit Studios');
 
@@ -89,14 +89,19 @@ async function createMainWindow() {
 
   let targetUrl = devUrl;
   if (!targetUrl) {
-    bridgeHandle = await startBridgeServer({
-      host: '127.0.0.1',
-      port: 3456,
-      staticDir: distDir,
-      fallbackEphemeral: true,
-    });
+    if (!bridgeHandle) {
+      bridgeHandle = await startBridgeServer({
+        host: '127.0.0.1',
+        port: 3456,
+        staticDir: distDir,
+        fallbackEphemeral: true,
+        openFile: (filePath) => shell.openPath(filePath),
+      });
+    }
     targetUrl = `http://127.0.0.1:${bridgeHandle.port}`;
   }
+
+  const allowedOrigin = new URL(targetUrl).origin;
 
   mainWindow = new BrowserWindow({
     width: 1400,
@@ -105,7 +110,7 @@ async function createMainWindow() {
     minHeight: 660,
     title: 'OrcaFlow — Arakesit Studios',
     backgroundColor: '#0b0c0e',
-    icon: getIconPath(),
+    icon: getWindowIconImage(),
     show: false,
     autoHideMenuBar: true,
     webPreferences: {
@@ -122,13 +127,23 @@ async function createMainWindow() {
     }
   });
 
-  // Open external http/https URLs in the user's default browser
+  // Never allow unauthorized popups; open external http/https URLs in the user's browser
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url) && !url.startsWith('http://127.0.0.1') && !url.startsWith('http://localhost')) {
+    if (/^https?:\/\//i.test(url) && !url.startsWith(allowedOrigin)) {
       shell.openExternal(url);
-      return { action: 'deny' };
     }
-    return { action: 'allow' };
+    return { action: 'deny' };
+  });
+
+  // Block navigation outside the local app origin (e.g., drag-and-drop file navigation)
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    try {
+      if (new URL(url).origin !== allowedOrigin) {
+        event.preventDefault();
+      }
+    } catch {
+      event.preventDefault();
+    }
   });
 
   mainWindow.on('closed', () => {
@@ -139,32 +154,56 @@ async function createMainWindow() {
   createTray();
 }
 
-app.whenReady().then(() => {
-  createMainWindow().catch((err) => {
-    console.error('[OrcaFlow Desktop] Başlatma hatası:', err);
-    app.quit();
-  });
-
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createMainWindow();
+// Prevent multiple duplicate desktop instances & guard all startup hooks inside lock
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
     }
   });
-});
 
-app.on('before-quit', () => {
-  isQuitting = true;
-  if (bridgeHandle && bridgeHandle.server) {
-    try {
-      bridgeHandle.server.close();
-    } catch {
-      // ignore
+  app.whenReady().then(() => {
+    createMainWindow().catch((err) => {
+      console.error('[OrcaFlow Desktop] Başlatma hatası:', err);
+      app.quit();
+    });
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createMainWindow();
+      }
+    });
+  });
+
+  app.on('before-quit', () => {
+    isQuitting = true;
+    if (tray) {
+      try {
+        tray.destroy();
+      } catch {
+        // ignore
+      }
+      tray = null;
     }
-  }
-});
+    if (bridgeHandle) {
+      try {
+        if (typeof bridgeHandle.stop === 'function') bridgeHandle.stop();
+        else if (bridgeHandle.server) bridgeHandle.server.close();
+      } catch {
+        // ignore
+      }
+      bridgeHandle = null;
+    }
+  });
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin' || isQuitting) {
-    app.quit();
-  }
-});
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin' || isQuitting) {
+      app.quit();
+    }
+  });
+}

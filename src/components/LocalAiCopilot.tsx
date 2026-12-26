@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bot, Send, Sparkles } from 'lucide-react';
+import { Bot, Send } from 'lucide-react';
 import { askLocalCopilot, CopilotContext, CopilotMessage } from '../engine/localCopilot';
 
 interface Props {
@@ -43,11 +43,14 @@ function renderRichText(text: string): React.ReactNode {
 }
 
 export const LocalAiCopilot: React.FC<Props> = ({ context, ollamaAvailable, ollamaModel }) => {
+  const buildWelcomeText = () =>
+    `Merhaba! Ben Arakesit Studios OrcaFlow Baskı Asistanıyım. ${context.printer.brand} ${context.printer.model} (${context.slicerTarget === 'bambu' ? 'Bambu Studio' : 'OrcaSlicer'}) için seçili modeli ve baskı fiziğini doğrudan cihazınızda analiz ediyorum. İstediğiniz soruyu sorabilirsiniz.`;
+
   const [messages, setMessages] = useState<CopilotMessage[]>([
     {
       id: 'welcome',
       role: 'assistant',
-      text: `Merhaba! Ben Arakesit Studios OrcaFlow Baskı Asistanıyım. ${context.printer.brand} ${context.printer.model} için seçili modeli ve baskı fiziğini doğrudan cihazınızda analiz ediyorum. İstediğiniz soruyu sorabilirsiniz.`,
+      text: buildWelcomeText(),
       engineTag: ollamaAvailable ? `Yerel Ollama (${ollamaModel})` : 'Arakesit AI Motoru',
       timestamp: Date.now(),
     },
@@ -55,6 +58,22 @@ export const LocalAiCopilot: React.FC<Props> = ({ context, ollamaAvailable, olla
   const [input, setInput] = useState('');
   const [thinking, setThinking] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  // Keep welcome banner synced when user switches printer, slicer target, or local Ollama status
+  useEffect(() => {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === 'welcome'
+          ? {
+              ...m,
+              text: buildWelcomeText(),
+              engineTag: ollamaAvailable ? `Yerel Ollama (${ollamaModel})` : 'Arakesit AI Motoru',
+            }
+          : m
+      )
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [context.printer.id, context.slicerTarget, ollamaAvailable, ollamaModel]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -105,14 +124,10 @@ export const LocalAiCopilot: React.FC<Props> = ({ context, ollamaAvailable, olla
             <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
               {ollamaAvailable
                 ? `Yerel Ollama (${ollamaModel}) + Arakesit Fizik Motoru`
-                : 'Arakesit Studios · Cihaz İçi Baskı Zekası'}
+                : 'Arakesit Studios · Baskı Asistanı'}
             </div>
           </div>
         </div>
-        <span className="apple-pill purple">
-          <Sparkles size={12} aria-hidden="true" />
-          Cihaz İçi AI
-        </span>
       </div>
 
       <div className="copilot-messages" ref={scrollRef}>

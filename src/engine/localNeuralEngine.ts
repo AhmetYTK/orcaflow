@@ -119,11 +119,21 @@ export function runLocalNeuralInference(
       ? Number((out[2] * 0.12).toFixed(3))
       : Number((out[2] * (0.45 + 0.55 * geometricOverhangSignal)).toFixed(3));
 
+  // Physics sanity guard: flat, wide, stable parts on non-ABS filament should not trigger false Brim on Bedslingers
+  const isFlatAndStable =
+    analysis.bedContactRatio >= 0.45 &&
+    analysis.stabilityScore >= 80 &&
+    analysis.aspectRatio <= 1.2 &&
+    filament.type !== 'ABS';
+  const calibratedAdhesionRisk = isFlatAndStable
+    ? Number((out[3] * 0.25).toFixed(3))
+    : out[3];
+
   return {
     surfaceSensitivity: out[0],
     speedHeadroom: out[1],
     supportConfidence: calibratedSupportConfidence,
-    adhesionRisk: out[3],
+    adhesionRisk: calibratedAdhesionRisk,
     inferenceMs,
     featureSummary: [
       { label: 'Detay Yoğunluğu', normalized: Number(x[0].toFixed(2)) },

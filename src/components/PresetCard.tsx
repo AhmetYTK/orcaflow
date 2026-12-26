@@ -1,5 +1,15 @@
 import React from 'react';
-import { CheckCircle2, Code2, Download, Flame, Gauge, Send, Sparkles, Zap } from 'lucide-react';
+import {
+  CheckCircle2,
+  Code2,
+  Download,
+  ExternalLink,
+  Flame,
+  Gauge,
+  Send,
+  Sparkles,
+  Zap,
+} from 'lucide-react';
 import { PrintPresetRecommendation } from '../engine/aiAdvisor';
 import { SLICERS, SlicerTarget } from '../engine/slicerProfiles';
 
@@ -7,7 +17,11 @@ interface Props {
   preset: PrintPresetRecommendation;
   slicerTarget: SlicerTarget;
   slicerReadyOnDisk: boolean;
+  bridgeConnected: boolean;
   installing: boolean;
+  exporting3mf: boolean;
+  onOpenConfigured3MF: (preset: PrintPresetRecommendation) => void;
+  onDownloadConfigured3MF: (preset: PrintPresetRecommendation) => void;
   onInstallToSlicer: (preset: PrintPresetRecommendation) => void;
   onDownloadJson: (preset: PrintPresetRecommendation) => void;
 }
@@ -23,7 +37,11 @@ export const PresetCard: React.FC<Props> = ({
   preset,
   slicerTarget,
   slicerReadyOnDisk,
+  bridgeConnected,
   installing,
+  exporting3mf,
+  onOpenConfigured3MF,
+  onDownloadConfigured3MF,
   onInstallToSlicer,
   onDownloadJson,
 }) => {
@@ -31,7 +49,7 @@ export const PresetCard: React.FC<Props> = ({
   const ModeIcon =
     preset.mode === 'slow' ? Sparkles : preset.mode === 'medium' ? Gauge : Flame;
   const slicerLabel = SLICERS[slicerTarget].label;
-  const dativeLabel = slicerTarget === 'bambu' ? 'Bambu Studio’ya' : 'OrcaSlicer’a';
+  const locativeLabel = slicerTarget === 'bambu' ? 'Bambu Studio’da' : 'OrcaSlicer’da';
 
   return (
     <article className={`preset-card ${isFeatured ? 'featured' : ''}`}>
@@ -171,32 +189,52 @@ export const PresetCard: React.FC<Props> = ({
       </details>
 
       <div className="preset-actions">
+        {/* Primary Zero-Restart Action: Embed AI settings into .3MF & open directly! */}
         <button
           type="button"
           className={`apple-btn ${isFeatured ? 'apple-btn-primary' : slicerTarget === 'bambu' ? 'apple-btn-success' : 'apple-btn-accent'}`}
-          disabled={installing}
-          onClick={() => onInstallToSlicer(preset)}
+          disabled={exporting3mf || installing}
+          onClick={() => (bridgeConnected ? onOpenConfigured3MF(preset) : onDownloadConfigured3MF(preset))}
+          title="Dilimleyiciyi kapatıp açmadan tüm AI ayarlarını doğrudan .3MF projesine gömer"
         >
-          {slicerReadyOnDisk ? <Send size={15} aria-hidden="true" /> : <Download size={15} aria-hidden="true" />}
+          {bridgeConnected ? <ExternalLink size={15} aria-hidden="true" /> : <Download size={15} aria-hidden="true" />}
           <span>
-            {installing
-              ? `${dativeLabel} Yazılıyor...`
-              : slicerReadyOnDisk
-              ? `${dativeLabel} Doğrudan Ekle`
-              : `${slicerLabel} Profili İndir (.json)`}
+            {exporting3mf
+              ? 'Ayarlı .3MF Hazırlanıyor...'
+              : bridgeConnected
+              ? `${locativeLabel} Ayarlı Aç (.3mf)`
+              : `Ayarlı .3MF İndir`}
           </span>
         </button>
 
-        {slicerReadyOnDisk && (
+        {/* Secondary Compact Row: Download .3MF + Save/Download Profile .json */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
           <button
             type="button"
-            className="apple-btn apple-btn-secondary"
-            onClick={() => onDownloadJson(preset)}
+            className="apple-btn apple-btn-secondary apple-btn-sm"
+            disabled={exporting3mf}
+            onClick={() => onDownloadConfigured3MF(preset)}
+            title="Ayarları içine gömülü .3MF dosyasını indir — açık dilimleyiciye sürükleyip bırakın"
           >
-            <Download size={14} aria-hidden="true" />
-            <span>.JSON Olarak İndir</span>
+            <Download size={13} aria-hidden="true" />
+            <span>.3MF İndir</span>
           </button>
-        )}
+
+          <button
+            type="button"
+            className="apple-btn apple-btn-secondary apple-btn-sm"
+            disabled={installing}
+            onClick={() => (slicerReadyOnDisk ? onInstallToSlicer(preset) : onDownloadJson(preset))}
+            title={
+              slicerReadyOnDisk
+                ? `Kalıcı kullanıcı profili olarak ${slicerLabel} klasörüne ekle`
+                : `${slicerLabel} profilini .json olarak indir`
+            }
+          >
+            <Send size={13} aria-hidden="true" />
+            <span>{installing ? 'Yazılıyor...' : slicerReadyOnDisk ? 'Profile Ekle' : '.JSON İndir'}</span>
+          </button>
+        </div>
       </div>
     </article>
   );

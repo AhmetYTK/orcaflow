@@ -3,6 +3,8 @@ export type PrinterKinematics =
   | 'Bedslinger (Marlin)'
   | 'CoreXY (Klipper)'
   | 'CoreXY (High-Speed)'
+  | 'CoreXY (Industrial)'
+  | 'Cartesian (Industrial)'
   | 'CoreXZ (Klipper)'
   | 'Delta (Klipper)'
   | 'IDEX (High-Speed)';
@@ -127,7 +129,7 @@ function makeInherits(suffix: string) {
 }
 
 /**
- * Comprehensive global 3D printer database (62 printers across 15 major brands)
+ * Comprehensive global 3D printer database (69 printers across 20 major brands)
  * Calibrated with real-world kinematics, build volumes, max acceleration, and hotend volumetric flow ceilings.
  */
 export const PRINTERS: PrinterSpec[] = [
@@ -349,7 +351,7 @@ export const PRINTERS: PrinterSpec[] = [
     maxVolumetricFlowStdPla: 24,
     maxVolumetricFlowHyperPla: 32,
     nozzleDefault: 0.4,
-    orcaInherits: makeInherits('BBL A2L'),
+    orcaInherits: makeInherits('BBL A1'),
     popular: true,
     tagline: 'Geniş Format 330×320×325 • 500 mm/s • PMSM Servo',
   },
@@ -453,7 +455,7 @@ export const PRINTERS: PrinterSpec[] = [
     maxVolumetricFlowHyperPla: 32,
     nozzleDefault: 0.4,
     enclosed: true,
-    orcaInherits: makeInherits('BBL X1E'),
+    orcaInherits: makeInherits('BBL X1C'),
     tagline: 'Kurumsal CoreXY • 60°C Aktif Kabin • 320°C',
   },
   {
@@ -819,7 +821,7 @@ export const PRINTERS: PrinterSpec[] = [
     enclosed: true,
     orcaInherits: makeInherits('QIDI Plus4'),
     popular: true,
-    tagline: '370°C Hotend • 65°C Isıtmalı Kabin • 305³',
+    tagline: '370°C Hotend • 65°C Isıtmalı Kabin • 305×305×280',
   },
   {
     id: 'qidi-q1-pro',
@@ -1295,7 +1297,7 @@ export const PRINTERS: PrinterSpec[] = [
     brand: 'UltiMaker',
     model: 'S5 / S7',
     shortName: 'UltiMaker S5',
-    kinematics: 'CoreXY (Klipper)',
+    kinematics: 'Cartesian (Industrial)',
     extruder: 'Bowden Standard',
     buildVolume: { x: 330, y: 240, z: 300 },
     maxSpeedMmS: 200,
@@ -1312,7 +1314,7 @@ export const PRINTERS: PrinterSpec[] = [
     brand: 'Raise3D',
     model: 'Pro3 / Pro3 Plus',
     shortName: 'Raise3D Pro3',
-    kinematics: 'CoreXY (Klipper)',
+    kinematics: 'CoreXY (Industrial)',
     extruder: 'Direct Drive High-Flow',
     buildVolume: { x: 300, y: 300, z: 300 },
     maxSpeedMmS: 350,

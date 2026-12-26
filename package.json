@@ -1,6 +1,6 @@
 {
   "name": "orcaflow",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "OrcaFlow by Arakesit Studios — Yerel Yapay Zekalı OrcaSlicer & Bambu Studio 3D Baskı Asistanı",
   "author": "Arakesit Studios",
   "private": true,
@@ -32,6 +32,10 @@
       "build/icon.ico",
       "package.json"
     ],
+    "asarUnpack": [
+      "build/icon.ico",
+      "build/icon.png"
+    ],
     "win": {
       "icon": "build/icon.ico",
       "target": [
@@ -44,7 +48,7 @@
           "arch": ["x64"]
         }
       ],
-      "signAndEditExecutable": false
+      "signExecutable": false
     },
     "nsis": {
       "oneClick": false,
@@ -63,12 +67,7 @@
   },
   "dependencies": {
     "cors": "^2.8.5",
-    "express": "^5.1.0",
-    "jszip": "^3.10.2",
-    "lucide-react": "^0.511.0",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "three": "^0.176.0"
+    "express": "^5.1.0"
   },
   "devDependencies": {
     "@types/react": "^19.1.2",
@@ -78,6 +77,11 @@
     "concurrently": "^9.1.2",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
+    "jszip": "^3.10.2",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "three": "^0.176.0",
     "typescript": "^5.8.3",
     "vite": "^6.3.5"
   }

@@ -152,7 +152,58 @@ async function runBambuBridgeTest() {
     assert(legacyResp.ok, 'Legacy /api/orca/status failed');
     const legacy = await legacyResp.json();
     assert(legacy.orcaDirDetected === true && legacy.orcaVersion === 'OrcaSlicer 2.5.3', 'Legacy response mismatch');
-    console.log('✓ [Bridge 5/5] Geriye uyumlu /api/orca/status doğrulandı.');
+    console.log('✓ [Bridge 5/7] Geriye uyumlu /api/orca/status doğrulandı.');
+
+    // 6. Security Red-Team Guards: External Origin CORS 403, ZIP Magic 400, Reserved Names, Non-Object Payload
+    const evilCors = await fetch(`http://127.0.0.1:${TEST_PORT}/api/slicer/bambu/install-profile`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+      body: JSON.stringify({ profileName: 'hack', profileJson: {} }),
+    });
+    assert(evilCors.status === 403, `Expected 403 for cross-origin request, got ${evilCors.status}`);
+
+    const badZip = await fetch(`http://127.0.0.1:${TEST_PORT}/api/slicer/bambu/open-3mf`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileName: 'evil.3mf',
+        base64Data: Buffer.from('NOT_A_ZIP_FILE_MALICIOUS_PAYLOAD_00000000').toString('base64'),
+      }),
+    });
+    assert(badZip.status === 400, `Expected 400 for non-ZIP magic bytes, got ${badZip.status}`);
+
+    const badObj = await fetch(`http://127.0.0.1:${TEST_PORT}/api/slicer/bambu/install-profile`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileName: 'arr_test', profileJson: ['not', 'object'] }),
+    });
+    assert(badObj.status === 400, `Expected 400 for array profileJson, got ${badObj.status}`);
+
+    const reservedResp = await fetch(`http://127.0.0.1:${TEST_PORT}/api/slicer/bambu/install-profile`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileName: 'CON', profileJson: { layer_height: '0.2' } }),
+    });
+    assert(reservedResp.ok, 'Reserved Windows filename failed to sanitize safely');
+    const reservedData = await reservedResp.json();
+    assert(reservedData.profileName === '_CON', `Expected sanitized _CON, got ${reservedData.profileName}`);
+    console.log('✓ [Bridge 6/7] Güvenlik kalkanı (CORS Origin 403, ZIP magic 400, CON/NUL sanitizasyon, şema 400) geçti.');
+
+    // 7. Express Dotfile Ancestor Path Test (fixes send@1.2.1 404 under .gemini / dot-prefixed folders!)
+    const { startBridgeServer } = await import('../server/index.mjs');
+    const dotDist = path.join(tmpRoot, '.dot-ancestor', 'dist');
+    fs.mkdirSync(dotDist, { recursive: true });
+    fs.writeFileSync(path.join(dotDist, 'index.html'), '<!doctype html><title>OrcaFlow OK</title>', 'utf8');
+    const dotSrv = await startBridgeServer({ host: '127.0.0.1', port: 0, staticDir: dotDist });
+    try {
+      const htmlResp = await fetch(`http://127.0.0.1:${dotSrv.port}/`);
+      assert(htmlResp.status === 200, `Dot-ancestor static index.html returned ${htmlResp.status} instead of 200!`);
+      const htmlText = await htmlResp.text();
+      assert(htmlText.includes('OrcaFlow OK'), 'Static index.html content mismatch');
+    } finally {
+      dotSrv.stop();
+    }
+    console.log('✓ [Bridge 7/7] Express dotfile üst klasör (index.html 200 OK) + clean stop() doğrulandı.');
     console.log('=== TÜM BAMBU STUDIO + ORCASLICER KÖPRÜ TESTLERİ BAŞARILI! ===\n');
   } finally {
     serverProc.kill();
